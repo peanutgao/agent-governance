@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 1,
+  "executor": {
+    "type": "local-slot",
+    "ci": {
+      "provider": "github-actions",
+      "workflow": "ai-governance.yml",
+      "requireCleanPushed": true,
+      "inputs": {
+        "profile": "{profile}"
+      }
+    }
+  },
+  "profiles": {
+    "fast-check": {
+      "tier": "V1",
+      "mode": "sync",
+      "configured": false,
+      "cwd": ".",
+      "command": ["echo", "Replace with real V1 fast check (<=60s) and set configured=true"],
+      "timeoutSeconds": 60,
+      "description": "本机秒级快检（lint / typecheck / 针对性单测），强制当前轮次同步跑通"
+    },
+    "heavy-build": {
+      "tier": "V3",
+      "mode": "async",
+      "configured": false,
+      "cwd": ".",
+      "command": ["echo", "Replace with real V3 full build command and set configured=true"],
+      "preserveUntrackedPaths": ["DerivedData", ".build", "target"],
+      "timeoutSeconds": 2400,
+      "description": "重型全量构建，默认经 verify 入口异步移交（当前 local-slot，有 CI 后切 ci-dispatch）"
+    }
+  }
+}

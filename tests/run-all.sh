@@ -17,6 +17,7 @@ SUITES=(
   tests/sync-project-governance.sh
   tests/init-project-governance.sh
   tests/skills.sh
+  tests/verify.sh
 )
 
 failures=0

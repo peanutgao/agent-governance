@@ -9,7 +9,8 @@
 #   distribute [args...]                   分发全局基线（--check / --rollback / --list-targets）
 #   skills <subcmd> [args...]              管理全局 Skills（plan / sync / status / prune / rollback）
 #   check [all|version|paths|attribution]  运行治理校验（默认 all = version + paths）
-#   project <init|sync> [args...]          新项目建项脚手架 / 同步下游 AI-GOVERNANCE.md 快照
+#   project <init|sync|verify> [args...]   项目脚手架 / 同步治理快照 / 安装或升级验证器
+#   verify <subcmd> [args...]              可移植验证入口（submit / status / logs / cancel / wait / list / doctor）
 #   test                                   运行全部隔离测试套件（tests/run-all.sh）
 #   help | -h | --help                     显示本帮助
 set -euo pipefail
@@ -64,6 +65,9 @@ usage() {
   check [all|version|paths|attribution] [...]   运行治理校验（默认 all = version + paths）
   project init [--target <dir>] [...]           初始化新项目自包含治理骨架
   project sync [--root <dir>] [--check] [...]   同步或校验下游项目 AI-GOVERNANCE.md 快照
+  project verify --target <dir> [...]          为现有项目安装或升级验证器
+  verify <submit|status|logs|cancel|wait|list|doctor> [...]
+                                                可移植构建与验证调度（本机单槽 / 远端 CI）
   test                                          运行治理仓全部隔离测试套件
   help | -h | --help                            显示本帮助
 USAGE
@@ -86,6 +90,7 @@ usage_project() {
 用法:
   bash scripts/gov project init --target <dir> [--project-name <name>] [--apps <a,b>] [--add-app <c>] [--dry-run]
   bash scripts/gov project sync --root <workspace> [--repos <a,b>] [--check]
+  bash scripts/gov project verify --target <dir> [--dry-run] [--replace-verifier]
 USAGE
 }
 
@@ -189,12 +194,20 @@ case "$cmd" in
       sync)
         exec bash "$INTERNAL_DIR/sync-project-governance.sh" "$@"
         ;;
+      verify)
+        resolve_python
+        exec "$PY_CMD" "$INTERNAL_DIR/init_project_governance.py" verify "$@"
+        ;;
       *)
         printf '错误: 未知的 project 子命令: %s\n' "$sub" >&2
         usage_project >&2
         exit 2
         ;;
     esac
+    ;;
+  verify)
+    resolve_python
+    exec "$PY_CMD" "$INTERNAL_DIR/verify.py" "$@"
     ;;
   test)
     if [[ "$#" -eq 1 && ( "$1" == "-h" || "$1" == "--help" ) ]]; then

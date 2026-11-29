@@ -8,13 +8,16 @@ import hashlib
 import json
 import os
 import re
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
-from typing import Any, Dict, List, Sequence, Set
+from typing import Any, Dict, List, Optional, Sequence, Set
 
 SEMVER_RE = re.compile(r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$")
 TEMPLATED_FILES = {"AGENTS.md", "governance.config.json", "docs/overview.md"}
+VERIFY_CONFIG = "governance.verify.json"
+VERIFY_ENTRY = "scripts/governance/verify.py"
 RESERVED_APP_ROOTS = {
     "docs", "scripts", "contracts", "specs", "plans",
     ".git", ".githooks", ".github", ".claude", ".cursor", ".vscode",
@@ -48,10 +51,13 @@ def safe_dest(root: Path, rel: str) -> Path:
         raise ValueError(f"非法相对路径: {rel}")
     resolved_root = root.resolve()
     cur = resolved_root
-    for part in rel.split("/"):
+    parts = rel.split("/")
+    for index, part in enumerate(parts):
         cur = cur / part
         if cur.is_symlink():
             raise ValueError(f"拒绝写入软链路径: {cur}")
+        if index < len(parts) - 1 and cur.exists() and not cur.is_dir():
+            raise ValueError(f"目标父路径不是目录: {cur}")
     resolved = cur.resolve()
     try:
         resolved.relative_to(resolved_root)
@@ -141,6 +147,82 @@ def validate_apps(existing: Sequence[Dict[str, Any]], new_roots: Sequence[str]) 
     return new_entries
 
 
+def sanitize_profile_id(app_root: str) -> str:
+    slug = re.sub(r"[^a-z0-9]+", "-", norm_rel(app_root).lower()).strip("-")
+    if not slug:
+        raise ValueError(f"无法为子端路径生成合法验证 profile 标识: {app_root}")
+    return slug
+
+
+def build_app_profile_slugs(apps: Sequence[Dict[str, Any]]) -> Dict[str, str]:
+    slug_to_root: Dict[str, str] = {}
+    root_to_slug: Dict[str, str] = {}
+    for app in apps:
+        r = norm_rel(str(app.get("root") or ""))
+        if not r:
+            continue
+        slug = sanitize_profile_id(r)
+        prev = slug_to_root.get(slug)
+        if prev is not None and prev != r:
+            raise ValueError(f"子端验证 profile 标识冲突: `{prev}` 与 `{r}` 均映射为 `{slug}`")
+        slug_to_root[slug] = r
+        root_to_slug[r] = slug
+    return root_to_slug
+
+
+def build_app_verify_profiles(app_root: str, slug: str) -> Dict[str, Dict[str, Any]]:
+    return {
+        f"{slug}-fast": {
+            "tier": "V1",
+            "mode": "sync",
+            "configured": False,
+            "cwd": app_root,
+            "command": [
+                "echo",
+                f"Replace with real V1 fast check (<=60s) for {app_root} and set configured=true",
+            ],
+            "timeoutSeconds": 60,
+            "description": f"{app_root} 本机秒级快检（lint / typecheck / 针对性单测），强制当前轮次同步跑通",
+        },
+        f"{slug}-heavy": {
+            "tier": "V3",
+            "mode": "async",
+            "configured": False,
+            "cwd": app_root,
+            "command": [
+                "echo",
+                f"Replace with real V3 full build command for {app_root} and set configured=true",
+            ],
+            "preserveUntrackedPaths": [
+                f"{app_root}/DerivedData",
+                f"{app_root}/.build",
+                f"{app_root}/target",
+            ],
+            "timeoutSeconds": 2400,
+            "description": f"{app_root} 重型全量构建，默认经 verify 入口异步移交（当前 local-slot，有 CI 后切 ci-dispatch）",
+        },
+    }
+
+
+def render_verify_config(template: bytes, apps: Sequence[Dict[str, Any]]) -> bytes:
+    if not apps:
+        return template
+    config = json.loads(template.decode("utf-8"))
+    profiles = {}
+    for root, slug in build_app_profile_slugs(apps).items():
+        profiles.update(build_app_verify_profiles(root, slug))
+    config["profiles"] = profiles
+    return (json.dumps(config, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+
+
+def verifier_sources(repo_dir: Path, kit_dir: Path) -> Dict[str, Path]:
+    return {
+        VERIFY_ENTRY: repo_dir / "scripts" / "internal" / "verify.py",
+        "scripts/governance/verify.sh": kit_dir / "scripts" / "governance" / "verify.sh",
+        "scripts/governance/_python.sh": kit_dir / "scripts" / "governance" / "_python.sh",
+    }
+
+
 def render_apps_routing_section(apps: Sequence[Dict[str, Any]]) -> str:
     if not apps:
         return ""
@@ -159,6 +241,7 @@ def render_apps_routing_section(apps: Sequence[Dict[str, Any]]) -> str:
 
 def render_app_files(project_name: str, app_root: str) -> Dict[str, bytes]:
     up = "../" * len(app_root.split("/"))
+    slug = sanitize_profile_id(app_root)
     agents_md = (
         f"# {app_root} — 本端工程规范入口\n\n"
         f"本目录属于 `{project_name}` 的独立端。改动本端代码前请同时遵守顶层共有真源与本端规范。\n\n"
@@ -168,9 +251,15 @@ def render_app_files(project_name: str, app_root: str) -> Dict[str, bytes]:
         f"3. 顶层共享业务 Spec：[{up}docs/specs/README.md]({up}docs/specs/README.md)\n"
         f"4. 公共治理基线：[{up}AI-GOVERNANCE.md]({up}AI-GOVERNANCE.md)\n"
         f"5. 本端选型与封装地图：[docs/architecture/tech-stack.md](docs/architecture/tech-stack.md)\n"
-        f"6. 本端专属 Spec：[docs/specs/README.md](docs/specs/README.md)\n\n"
+        f"6. 本端专属 Spec：[docs/specs/README.md](docs/specs/README.md)\n"
+        f"7. 分层验证配置：[{up}governance.verify.json]({up}governance.verify.json)（本端 profile：`{slug}-fast` / `{slug}-heavy`）\n\n"
         f"## 本端常用命令（按本端技术栈填写）\n\n"
-        f"```bash\n# 构建 / 测试 / 原生 Lint\n```\n"
+        f"```bash\n"
+        f"# 在仓库根目录调用统一验证入口（先配置 governance.verify.json 并将 configured 设为 true）\n"
+        f"bash scripts/governance/verify.sh submit --profile {slug}-fast --json\n"
+        f"bash scripts/governance/verify.sh submit --profile {slug}-heavy --json\n\n"
+        f"# 构建 / 测试 / 原生 Lint\n"
+        f"```\n"
     )
     claude_md = f"# {app_root} 入口指针\n\n- 本端工程规范：[AGENTS.md](AGENTS.md)\n- 项目总入口：[{up}AGENTS.md]({up}AGENTS.md)\n"
     tech_stack = (
@@ -213,8 +302,103 @@ def validate_target(repo_dir: Path, target_raw: Path, *, allow_create: bool) -> 
     return resolved
 
 
+def install_project_verifier(argv: List[str], repo_dir: Path) -> int:
+    parser = argparse.ArgumentParser(
+        prog="bash scripts/gov project verify",
+        description="Install or update the verifier in an existing Git project.",
+    )
+    parser.add_argument("--target", required=True, type=Path)
+    parser.add_argument("--dry-run", action="store_true", help="Preview file changes.")
+    parser.add_argument("--replace-verifier", action="store_true", help="Replace a differing verify.py.")
+    args = parser.parse_args(argv)
+
+    target = validate_target(repo_dir, args.target, allow_create=False)
+    git_dir = safe_dest(target, ".git")
+    if not (git_dir.is_dir() or git_dir.is_file()):
+        raise ValueError(f"目标必须是现有 Git 工作树的根目录: {target}")
+    git_env = {key: value for key, value in os.environ.items() if key not in {
+        "GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_PREFIX",
+    }}
+    result = subprocess.run(
+        ["git", "rev-parse", "--show-toplevel", "--git-common-dir"],
+        cwd=target, env=git_env, capture_output=True, text=True, encoding="utf-8",
+    )
+    git_paths = result.stdout.splitlines()
+    if result.returncode or len(git_paths) != 2 or Path(git_paths[0]).resolve() != target:
+        raise ValueError(f"目标必须是现有 Git 工作树的根目录: {target}")
+    source_git = repo_dir / ".git"
+    if source_git.is_file():
+        source_common = subprocess.run(
+            ["git", "rev-parse", "--git-common-dir"],
+            cwd=repo_dir, env=git_env, capture_output=True, text=True, encoding="utf-8", check=True,
+        )
+        source_git = repo_dir / source_common.stdout.rstrip("\r\n")
+    if source_git.exists() and (target / git_paths[1]).resolve() == source_git.resolve():
+        raise ValueError(f"拒绝操作治理仓自身的工作树: {target}")
+
+    kit_dir = repo_dir / "templates" / "project" / "kit"
+    sources = verifier_sources(repo_dir, kit_dir)
+    destinations = {rel: safe_dest(target, rel) for rel in [VERIFY_CONFIG, *sources]}
+    for dest in destinations.values():
+        if dest.exists() and not dest.is_file():
+            raise ValueError(f"验证文件目标不是常规文件: {dest}")
+
+    plan: Dict[str, bytes] = {}
+    current_files = {rel: dest.read_bytes() if dest.exists() else None for rel, dest in destinations.items()}
+    if current_files[VERIFY_CONFIG] is None:
+        apps = []
+        project_cfg = safe_dest(target, "governance.config.json")
+        if project_cfg.exists():
+            config = json.loads(project_cfg.read_bytes())
+            if not isinstance(config, dict):
+                raise ValueError(f"治理配置须为 JSON 对象: {project_cfg}")
+            apps = config.get("apps", [])
+            if not isinstance(apps, list) or not all(isinstance(app, dict) for app in apps):
+                raise ValueError(f"治理配置的 apps 须为对象数组: {project_cfg}")
+            validate_apps(apps, [])
+        plan[VERIFY_CONFIG] = render_verify_config(to_lf((kit_dir / VERIFY_CONFIG).read_bytes()), apps)
+
+    custom = []
+    for rel, src in sources.items():
+        data = to_lf(src.read_bytes())
+        current = current_files[rel]
+        if current is None:
+            plan[rel] = data
+        elif to_lf(current) != data:
+            if rel != VERIFY_ENTRY:
+                custom.append(rel)
+            elif args.replace_verifier:
+                plan[rel] = data
+            else:
+                raise ValueError(f"{rel} 与当前发行版本不同，请先审查差异，再用 --replace-verifier 更新。")
+
+    tag = "[dry-run] " if args.dry_run else ""
+    for rel, data in plan.items():
+        dest = safe_dest(target, rel)
+        before = current_files[rel]
+        if not args.dry_run:
+            current = dest.read_bytes() if dest.exists() else None
+            if current != before:
+                raise ValueError(f"验证文件在写入前发生变化: {dest}")
+            atomic_write(dest, data, executable=is_executable(rel))
+        print(f"{tag}{'安装' if before is None else '替换'} {rel}")
+    for rel in custom:
+        print(f"{tag}保留自定义入口 {rel}，由项目维护其兼容性。")
+    if not plan:
+        print(f"{tag}验证器文件无需更新。")
+    return 0
+
+
 def main(argv: List[str]) -> int:
     configure_stdio()
+    repo_dir = Path(__file__).resolve().parents[2]
+    if argv[:1] == ["verify"]:
+        try:
+            return install_project_verifier(argv[1:], repo_dir)
+        except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+            print(f"错误: {exc}", file=sys.stderr)
+            return 1
+
     parser = argparse.ArgumentParser(
         prog="bash scripts/gov project init",
         description="Scaffold lightweight self-contained project AI governance.",
@@ -230,26 +414,61 @@ def main(argv: List[str]) -> int:
         print("错误: --apps 与 --add-app 不能同时使用。", file=sys.stderr)
         return 2
 
-    repo_dir = Path(__file__).resolve().parents[2]
     try:
         version = read_version(repo_dir)
         target = validate_target(repo_dir, args.target, allow_create=not bool(args.add_app))
         project_name = args.project_name.strip() or target.name
 
+        kit_dir = repo_dir / "templates" / "project" / "kit"
+        verify_sources = verifier_sources(repo_dir, kit_dir)
+
         if args.add_app:
-            cfg_path = target / "governance.config.json"
+            cfg_path = safe_dest(target, "governance.config.json")
             if not cfg_path.is_file():
                 raise ValueError(f"{target} 缺少 governance.config.json，请先初始化项目。")
             cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+            existing_apps = cfg.get("apps", [])
+            if not isinstance(existing_apps, list):
+                raise ValueError("governance.config.json 的 apps 必须是数组。")
             new_roots = parse_apps(args.add_app)
             if not new_roots:
                 raise ValueError("--add-app 未提供有效子端路径。")
-            new_entries = validate_apps(cfg.get("apps", []), new_roots)
+            new_entries = validate_apps(existing_apps, new_roots)
+            all_apps = list(existing_apps) + new_entries
+            app_slugs = build_app_profile_slugs(all_apps)
             proj = str(cfg.get("projectName") or project_name)
 
             files_to_create: Dict[str, bytes] = {}
             for entry in new_entries:
                 files_to_create.update(render_app_files(proj, str(entry["root"])))
+
+            verify_cfg_dest = safe_dest(target, "governance.verify.json")
+            updated_verify_bytes: Optional[bytes] = None
+            if verify_cfg_dest.exists():
+                if not verify_cfg_dest.is_file():
+                    raise ValueError(f"{verify_cfg_dest} 不是常规文件，无法更新验证配置。")
+                verify_cfg = json.loads(verify_cfg_dest.read_text(encoding="utf-8"))
+                if not isinstance(verify_cfg, dict):
+                    raise ValueError("governance.verify.json 顶层必须是 JSON 对象。")
+                profiles = verify_cfg.setdefault("profiles", {})
+                if not isinstance(profiles, dict):
+                    raise ValueError("governance.verify.json 的 profiles 必须是 JSON 对象。")
+                for entry in new_entries:
+                    r = str(entry["root"])
+                    for pname, pval in build_app_verify_profiles(r, app_slugs[r]).items():
+                        if pname not in profiles:
+                            profiles[pname] = pval
+                updated_verify_bytes = (json.dumps(verify_cfg, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+            else:
+                files_to_create[VERIFY_CONFIG] = render_verify_config(
+                    to_lf((kit_dir / VERIFY_CONFIG).read_bytes()), all_apps,
+                )
+
+            for rel, src in verify_sources.items():
+                dest = safe_dest(target, rel)
+                if not dest.exists():
+                    files_to_create[rel] = to_lf(src.read_bytes())
+
             for rel in files_to_create:
                 safe_dest(target, rel)
 
@@ -267,19 +486,20 @@ def main(argv: List[str]) -> int:
                 else:
                     created += 1
                     if not args.dry_run:
-                        atomic_write(dest, data)
+                        atomic_write(dest, data, executable=is_executable(rel))
             if not args.dry_run:
-                atomic_write(safe_dest(target, "governance.config.json"), (json.dumps(cfg, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
+                if updated_verify_bytes is not None:
+                    atomic_write(verify_cfg_dest, updated_verify_bytes)
+                atomic_write(cfg_path, (json.dumps(cfg, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
 
             tag = "[dry-run] " if args.dry_run else ""
             print(f"{tag}✓ 已追加子端 ({', '.join(new_roots)})：新建 {created} 项，保留既有 {skipped} 项。")
-            print("  - 请在根 AGENTS.md 多端路由表与 docs/overview.md 补充新端入口。")
+            print("  - 请在根 AGENTS.md 多端路由表、governance.verify.json 与 docs/overview.md 补充新端配置。")
             return 0
 
         if (target / "governance.config.json").exists():
             raise ValueError(f"{target} 已初始化（存在 governance.config.json）；追加子端请用 --add-app，更新 AI-GOVERNANCE.md 请用 scripts/gov project sync。")
 
-        kit_dir = repo_dir / "templates" / "project" / "kit"
         init_roots = parse_apps(args.apps) if args.apps else []
         app_entries = validate_apps([], init_roots) if init_roots else []
         routing_md = render_apps_routing_section(app_entries)
@@ -303,6 +523,9 @@ def main(argv: List[str]) -> int:
                 if entry["root"] not in cfg["sourceRoots"]:
                     cfg["sourceRoots"].append(entry["root"])
             files["governance.config.json"] = (json.dumps(cfg, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+
+            files[VERIFY_CONFIG] = render_verify_config(files[VERIFY_CONFIG], app_entries)
+
             for entry in app_entries:
                 files.update(render_app_files(project_name, str(entry["root"])))
 
@@ -310,6 +533,7 @@ def main(argv: List[str]) -> int:
         files["scripts/governance/check-commit-attribution.sh"] = to_lf(
             (repo_dir / "scripts" / "check-commit-attribution.sh").read_bytes()
         )
+        files[VERIFY_ENTRY] = to_lf(verify_sources[VERIFY_ENTRY].read_bytes())
 
         if target.exists():
             for rel in files:
@@ -330,7 +554,7 @@ def main(argv: List[str]) -> int:
         tag = "[dry-run] " if args.dry_run else ""
         print(f"{tag}✓ 已初始化项目治理骨架 (baseline-version={version}): {target}（新建 {created} 项，保留既有 {skipped} 项）")
         if not args.dry_run:
-            print("  - 下一步：补全 AGENTS.md 命令、将 .github/CODEOWNERS 的 @team-leads 替换为真实负责人，并运行 `bash scripts/governance/install-hooks.sh`。")
+            print("  - 下一步：补全 AGENTS.md 命令与 governance.verify.json（设为 configured=true）、将 .github/CODEOWNERS 的 @team-leads 替换为真实负责人，并运行 `bash scripts/governance/install-hooks.sh`。")
         return 0
     except Exception as exc:
         print(f"错误: {exc}", file=sys.stderr)

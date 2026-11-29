@@ -27,7 +27,7 @@ if [[ -n "$existing" && "$existing" != ".githooks" && "$force" != 1 ]]; then
 fi
 
 chmod +x "$REPO_ROOT"/.githooks/* "$REPO_ROOT"/scripts/governance/*.sh 2>/dev/null || true
-for tracked in .githooks/commit-msg scripts/governance/check-commit-attribution.sh scripts/governance/install-hooks.sh scripts/governance/_python.sh; do
+for tracked in .githooks/commit-msg scripts/governance/check-commit-attribution.sh scripts/governance/install-hooks.sh scripts/governance/_python.sh scripts/governance/verify.sh; do
   if git -C "$REPO_ROOT" ls-files --error-unmatch -- "$tracked" >/dev/null 2>&1; then
     git -C "$REPO_ROOT" update-index --chmod=+x "$tracked" >/dev/null 2>&1 || true
   fi

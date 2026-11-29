@@ -38,6 +38,7 @@ try {
 
 - `~/.codex/AGENTS.md`：全局通用 AI 开发约束；
 - `~/.codex/check-commit-attribution.sh`：commit 归属检查器，可复制进项目仓库；
+- `~/.codex/gov-verify.py`：独立零外部依赖的可移植验证队列 CLI（支持 macOS / Linux / Windows，新机部署后可直接运行 `python3 ~/.codex/gov-verify.py <submit|status|logs|cancel|wait|list|doctor>`）；
 - `~/.claude/CLAUDE.md`、`~/.pi/agent/AGENTS.md`、`~/.config/opencode/AGENTS.md`、`~/.dsh/AGENTS.md`、`~/.commandcode/AGENTS.md`、`~/.omp/agent/AGENTS.md`、`~/.config/zed/AGENTS.md`、`~/.config/amp/AGENTS.md`：Unix 上是指向真源的软链，Windows 上是普通文件副本；
 - `~/.copilot/copilot-instructions.md`：GitHub Copilot CLI 的个人级入口（内容副本，它不读 AGENTS.md）；
 - `~/.workbuddy-ai/rules/agent-governance.md`：WorkBuddy 用户级规则（带 frontmatter，是生成文件不是软链）；
@@ -85,7 +86,7 @@ cd /path/to/project
 sed -n '1,240p' AGENTS.md
 ```
 
-项目的 AI 约束、Spec 和文档不由本仓分发或覆盖。
+项目的 AI 约束、Spec 和文档不由本仓分发或覆盖。含 `governance.verify.json` 的项目可通过 `<project>/scripts/governance/verify.sh` 或 `python3 ~/.codex/gov-verify.py` 执行分层验证（`V1` 同步快检 + `V2–V3` 异步重构建）。
 
 ### 从空仓库开始
 

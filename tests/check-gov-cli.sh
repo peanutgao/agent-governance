@@ -52,6 +52,7 @@ expect_code check-help 0 bash "$GOV" check --help
 expect_code check-all-help 0 bash "$GOV" check all --help
 expect_code check-version-help 0 bash "$GOV" check version --help
 expect_code project-help 0 bash "$GOV" project --help
+expect_code verify-help 0 bash "$GOV" verify --help
 expect_code test-help 0 bash "$GOV" test --help
 
 # 3. 缺参、空子命令、未知子命令与多余参数全部失败关闭（退出 2）。
@@ -66,6 +67,9 @@ expect_code check-version-extra-arg 2 bash "$GOV" check version --unknown
 expect_code check-unknown-sub 2 bash "$GOV" check unknown-sub
 expect_code project-missing-sub 2 bash "$GOV" project
 expect_code project-unknown-sub 2 bash "$GOV" project unknown-sub
+expect_code project-verify-missing-target 2 bash "$GOV" project verify
+expect_code verify-missing-sub 2 bash "$GOV" verify
+expect_code verify-unknown-sub 2 bash "$GOV" verify unknown-sub
 expect_code test-extra-arg 2 bash "$GOV" test --unknown
 
 # 4. 各子命令真实路由连通（只读/dry-run/隔离 HOME，无副作用）。
@@ -74,6 +78,8 @@ expect_code route-check-attribution-policy 0 bash "$GOV" check attribution --pri
 expect_code route-check-attr-alias 0 bash "$GOV" check attr --print-policy
 expect_code route-skills-help 0 bash "$GOV" skills --help
 expect_code route-project-sync-help 0 bash "$GOV" project sync --help
+expect_code route-project-verify-help 0 bash "$GOV" project verify --help
+expect_code route-verify-doctor-help 0 bash "$GOV" verify doctor --help
 
 fake_home="$TEST_ROOT/fake-home"
 mkdir -p "$fake_home"

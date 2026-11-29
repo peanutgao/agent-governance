@@ -54,6 +54,14 @@
       "commit": "0d74d01cbc64ca27778a49b38599f70c534e76a0",
       "digest": "7ed12046cc030be6487a4c2876e3860a80336bcc78ce972b82e833b73aa2430e"
     },
+    "archify": {
+      "type": "github",
+      "repo": "tt-a1i/archify",
+      "path": ".",
+      "commit": "a0199aab7bc1e87821c286f9b297afb8f98894ec",
+      "digest": "3489387d87fa0b8667407f0b0e814de566d1eafcadd7ec38c23d988a90117264",
+      "windowsDigest": "ddb05cc5ac1c7107b47517f8c116d6f01dbf4646050c3338069b4e445f63b247"
+    },
     "evaluate-business-value": {
       "type": "local"
     },

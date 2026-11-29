@@ -31,7 +31,7 @@ done
 if "$py_cmd" -B - "$ROOT_DIR" <<'PY'
 import ast, pathlib, sys
 root = pathlib.Path(sys.argv[1])
-for rel in ("scripts/internal/skills.py", "scripts/internal/skills_store.py", "scripts/internal/init_project_governance.py", "tests/skills.py"):
+for rel in ("scripts/internal/skills.py", "scripts/internal/skills_store.py", "scripts/internal/init_project_governance.py", "scripts/internal/verify.py", "tests/skills.py", "tests/verify.py"):
     path = root / rel
     ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
 PY

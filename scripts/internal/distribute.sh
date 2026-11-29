@@ -106,6 +106,7 @@ WORK_SHARE_DIR="$DEVICE_HOME/Documents/work"
 COPY_SOURCES=(
   "global/AGENTS.md|$PREFIX/AGENTS.md"
   "scripts/check-commit-attribution.sh|$PREFIX/check-commit-attribution.sh"
+  "scripts/internal/verify.py|$PREFIX/gov-verify.py"
   "global/AGENTS.md|$WORK_SHARE_DIR/CLAUDE.md"
   # Copilot CLI 的个人级指令只认这个文件名，不读 AGENTS.md，因此单独分发一份内容副本。
   "global/AGENTS.md|$COPILOT_DIR/copilot-instructions.md"
@@ -495,6 +496,7 @@ run_local_checks() {
     tests/check-commit-attribution.sh
     tests/skills.sh
     tests/init-project-governance.sh
+    tests/verify.sh
   )
   local -a active_suites=()
   local -a failed_suites=()
@@ -739,7 +741,7 @@ main() {
     return 1
   fi
   release_root="$(mktemp -d "$TMP_BASE/agent-governance-release.XXXXXX")"
-  git -C "$REPO_DIR" archive "$release_commit" VERSION global scripts/check-commit-attribution.sh |
+  git -C "$REPO_DIR" archive "$release_commit" VERSION global scripts/check-commit-attribution.sh scripts/internal/verify.py |
     tar -xf - -C "$release_root"
   GLOBAL_DIR="$release_root/global"
   VERSION_FILE="$release_root/VERSION"

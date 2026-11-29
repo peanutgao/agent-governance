@@ -3,6 +3,17 @@ name: Project Governance Gate
 on:
   pull_request:
   push:
+  # 项目启用远端验证时开启，并为每个允许的 profile 配置真实验证作业。
+  # workflow_dispatch:
+  #   inputs:
+  #     profile:
+  #       description: "governance.verify.json 中的验证 profile 名称"
+  #       required: true
+  #       type: string
+  #     ref:
+  #       description: "待验证的 commit / 分支引用"
+  #       required: false
+  #       type: string
 
 permissions:
   contents: read
@@ -42,6 +53,13 @@ jobs:
             RANGE="${PR_BASE_SHA}..${PR_HEAD_SHA}"
             python3 scripts/governance/check-spec-sync.py --range "$RANGE"
             bash scripts/governance/check-commit-attribution.sh --range "$RANGE"
+          elif [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            if git rev-parse --verify -q "${PUSH_AFTER_SHA}^" >/dev/null; then
+              python3 scripts/governance/check-spec-sync.py --range "${PUSH_AFTER_SHA}^..${PUSH_AFTER_SHA}"
+            else
+              python3 scripts/governance/check-spec-sync.py --range "${all_zero_sha}..${PUSH_AFTER_SHA}"
+            fi
+            bash scripts/governance/check-commit-attribution.sh --commit "$PUSH_AFTER_SHA"
           elif [[ "$PUSH_BEFORE_SHA" == "$all_zero_sha" ]]; then
             python3 scripts/governance/check-spec-sync.py --range "${all_zero_sha}..${PUSH_AFTER_SHA}"
             bash scripts/governance/check-commit-attribution.sh --commit "$PUSH_AFTER_SHA"
@@ -51,6 +69,13 @@ jobs:
             bash scripts/governance/check-commit-attribution.sh --range "$RANGE"
           fi
 
+      - name: Check verify configuration schema
+        run: |
+          set -euo pipefail
+          if [[ -f governance.verify.json && -f scripts/governance/verify.py ]]; then
+            python3 scripts/governance/verify.py doctor --repo .
+          fi
+
       # 按项目技术栈接入原生 Linter、死代码/重复代码检测与测试（示例）：
       # - name: Native lint, dead-code & test
       #   run: npm run lint && npx knip && npm test
@@ -58,3 +83,52 @@ jobs:
       #   # iOS: swiftlint lint --strict && periphery scan && swift test
       #   # Kotlin: ./gradlew detekt test
       #   # 跨语言复制冗余: npx jscpd --threshold 5 .
+
+  # 多端 Monorepo 按路径作用域拆分 CI（示例：Web 改动不触发 iOS 重构建，避免跨端缓存失效）：
+  # 也可拆分为独立 workflow 文件并各自配置 on.pull_request.paths / on.push.paths：
+  #   web-verify.yml -> paths: ['apps/web/**', 'docs/contracts/**']
+  #   ios-verify.yml -> paths: ['apps/ios/**', 'docs/contracts/**']
+  #
+  # detect-changes:
+  #   runs-on: ubuntu-latest
+  #   outputs:
+  #     web: ${{ steps.filter.outputs.web }}
+  #     ios: ${{ steps.filter.outputs.ios }}
+  #   steps:
+  #     - uses: actions/checkout@v5
+  #     - uses: dorny/paths-filter@v3
+  #       id: filter
+  #       with:
+  #         filters: |
+  #           web:
+  #             - 'apps/web/**'
+  #             - 'docs/contracts/**'
+  #           ios:
+  #             - 'apps/ios/**'
+  #             - 'docs/contracts/**'
+  #
+  # verify-matrix:
+  #   needs: detect-changes
+  #   strategy:
+  #     fail-fast: false
+  #     matrix:
+  #       include:
+  #         - app: web
+  #           runs_on: ubuntu-latest
+  #           profile: apps-web-heavy
+  #           enabled: ${{ needs.detect-changes.outputs.web }}
+  #         - app: ios
+  #           runs_on: macos-15
+  #           profile: apps-ios-heavy
+  #           enabled: ${{ needs.detect-changes.outputs.ios }}
+  #   if: matrix.enabled == 'true'
+  #   runs-on: ${{ matrix.runs_on }}
+  #   steps:
+  #     - uses: actions/checkout@v5
+  #     - name: Run scoped profile
+  #       run: bash scripts/governance/verify.sh submit --profile "${{ matrix.profile }}" --mode sync
+  #
+  # 接入 ci-dispatch：先部署启用了 workflow_dispatch 的工作流。按 inputs.profile
+  # 执行项目的真实检查，拒绝未知 profile，并让检查失败反映到 workflow 结论。
+  # 再将 governance.verify.json 的 executor.type 设为 ci-dispatch，配置远端仓库和
+  # executor.ci.workflow。提交端的 gh 必须能返回本次派发的确切运行链接。

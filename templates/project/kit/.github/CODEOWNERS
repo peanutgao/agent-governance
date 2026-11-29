@@ -6,7 +6,15 @@
 /.github/CODEOWNERS @team-leads
 /scripts/governance/ @team-leads
 /governance.config.json @team-leads
+/governance.verify.json @team-leads
 /AI-GOVERNANCE.md @team-leads
+
+# 业务规格、跨端契约与核心验收测试
+/docs/specs/ @team-leads
+/docs/contracts/ @team-leads
+# 核心验收测试目录（按项目补齐路径，防静默弱化断言）
+# /tests/e2e/ @team-leads
+# /tests/acceptance/ @team-leads
 
 # 第三方依赖清单（引入新开源依赖须经评审并登记到 docs/architecture/tech-stack.md）
 **/package.json @team-leads

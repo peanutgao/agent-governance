@@ -48,6 +48,7 @@ EXEMPT_INSTALLED_PATHS=(
   "~/.codex/ai-change-implementation-prompt.md"
   "~/.codex/skills"
   "~/.local/state/agent-governance/skills"
+  "~/.local/state/agent-governance/verify"
   "~/.agents/skills"
   "~/.claude/skills"
   "~/.pi/agent/skills"

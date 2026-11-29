@@ -56,6 +56,7 @@ make_fixture() {
   printf 'readme\n' >"$repo/README.md"
   printf 'onboarding\n' >"$repo/onboarding.md"
   printf 'attribution checker\n' >"$repo/scripts/check-commit-attribution.sh"
+  printf '#!/usr/bin/env python3\nprint("verify v1")\n' >"$repo/scripts/internal/verify.py"
   printf 'project template\n' >"$repo/templates/project/AI-GOVERNANCE.md"
   printf 'project sync\n' >"$repo/scripts/internal/sync-project-governance.sh"
   cp "$ROOT_DIR/scripts/gov" "$repo/scripts/gov"
@@ -168,11 +169,13 @@ git -C "$rollback_repo" commit -q -m "chore: release 1.1.0"
 run_distribution "$rollback_repo" "$rollback_home"
 expected_agents="$(<"$rollback_home/.codex/AGENTS.md")"
 expected_checker="$(<"$rollback_home/.codex/check-commit-attribution.sh")"
+expected_verify="$(<"$rollback_home/.codex/gov-verify.py")"
 expected_version="$(<"$rollback_home/.codex/.gov-version")"
 
 printf 'attribution checker v2\n' >"$rollback_repo/scripts/check-commit-attribution.sh"
+printf '#!/usr/bin/env python3\nprint("verify v2")\n' >"$rollback_repo/scripts/internal/verify.py"
 printf '1.2.0\n' >"$rollback_repo/VERSION"
-git -C "$rollback_repo" add scripts/check-commit-attribution.sh VERSION
+git -C "$rollback_repo" add scripts/check-commit-attribution.sh scripts/internal/verify.py VERSION
 git -C "$rollback_repo" commit -q -m "chore: release 1.2.0"
 run_distribution "$rollback_repo" "$rollback_home"
 with_home "$rollback_home" bash "$rollback_repo/scripts/gov" distribute --rollback >"$rollback_home/rollback.out" 2>&1
@@ -187,6 +190,12 @@ if [[ "$(<"$rollback_home/.codex/check-commit-attribution.sh")" == "$expected_ch
   printf 'PASS rollback-restores-checker-as-group\n'
 else
   printf 'FAIL rollback-restores-checker-as-group\n' >&2
+  failures=$((failures + 1))
+fi
+if [[ "$(<"$rollback_home/.codex/gov-verify.py")" == "$expected_verify" ]]; then
+  printf 'PASS rollback-restores-verify-as-group\n'
+else
+  printf 'FAIL rollback-restores-verify-as-group\n' >&2
   failures=$((failures + 1))
 fi
 if [[ "$(<"$rollback_home/.codex/.gov-version")" == "$expected_version" ]]; then
@@ -263,6 +272,9 @@ expect_same_content canonical-agents "$targets_repo/global/AGENTS.md" "$canonica
 expect_same_content canonical-checker \
   "$targets_repo/scripts/check-commit-attribution.sh" \
   "$targets_home/.codex/check-commit-attribution.sh"
+expect_same_content canonical-verify \
+  "$targets_repo/scripts/internal/verify.py" \
+  "$targets_home/.codex/gov-verify.py"
 expect_same_content copy-work-claude "$targets_repo/global/AGENTS.md" "$targets_home/Documents/work/CLAUDE.md"
 expect_same_content copy-copilot "$targets_repo/global/AGENTS.md" "$targets_home/.copilot/copilot-instructions.md"
 
@@ -502,6 +514,27 @@ elif grep -q '错误: 本地检查失败，拒绝分发: tests/check-rule-paths.
 else
   printf 'FAIL local-checks-failure-blocks-distribution\n' >&2
   cat "$checks_fail_home/distribute.out" >&2 || true
+  failures=$((failures + 1))
+fi
+
+# 14. 新机隔离 HOME 分发真实 verify.py 后，脱离治理仓即可直接运行 --help 与 list。
+fresh_repo="$(make_fixture fresh-machine)"
+fresh_home="$TEST_ROOT/fresh-machine/home"
+cp "$ROOT_DIR/scripts/internal/verify.py" "$fresh_repo/scripts/internal/verify.py"
+printf '1.0.1\n' >"$fresh_repo/VERSION"
+git -C "$fresh_repo" add scripts/internal/verify.py VERSION
+git -C "$fresh_repo" commit -q -m "chore: include real verify tool"
+run_distribution "$fresh_repo" "$fresh_home"
+py_cmd=python3
+if [[ "$native_windows" == 1 ]]; then
+  py_cmd=python
+fi
+if with_home "$fresh_home" "$py_cmd" "$fresh_home/.codex/gov-verify.py" --help >"$TEST_ROOT/fresh-verify-help.out" 2>&1 &&
+  grep -q 'submit' "$TEST_ROOT/fresh-verify-help.out"; then
+  printf 'PASS fresh-machine-distributed-verify-runs-standalone\n'
+else
+  printf 'FAIL fresh-machine-distributed-verify-runs-standalone\n' >&2
+  cat "$TEST_ROOT/fresh-verify-help.out" >&2 || true
   failures=$((failures + 1))
 fi
 
