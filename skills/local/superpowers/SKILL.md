@@ -23,7 +23,7 @@ description: "Opt-in structured planning and execution workflow for new projects
 ### 1. Brainstorming（需求澄清与方案探索）
 - 业务目标、边界或验收条件不清时，先按 `grilling` 逐问澄清，禁止猜测落地；
 - 需求明确后，搜索仓库已有组件、服务和约定，列出 2–3 个候选方案及取舍，推荐最简可行方案；
-- 已确认的业务行为写入项目约定的 `specs/<Module>/` 并同步索引；未确认内容不进 Spec。
+- 已确认的业务行为写入项目约定的 `docs/specs/<Module>/`（既有仓沿用 `specs/<Module>/`）并同步索引；未确认内容不进 Spec。
 
 ### 2. Design Validation（设计确认与独立复核）
 - 将关键架构决定拆成易评审的小块（边界、数据流、失败路径、兼容与迁移影响），与用户对齐；
@@ -41,8 +41,7 @@ description: "Opt-in structured planning and execution workflow for new projects
 - 绝不在未经用户明确授权时执行 `git commit` 或全量破坏性操作。
 
 ### 5. Parallel Subagents（独立子任务优先并发）
-- 宿主支持子 Agent 且存在多个独立子项时优先并发：只读调研/排查/审查自动并发；独立写入任务在需求明确、无顺序依赖且满足文件分区或 git worktree 隔离时优先并发（无需每次单独审批拆分），严禁多 Agent 并发写同一组文件；
-- 写入子 Agent 交付前各自自验，合并后必须由主会话统一审查集成点并做跨模块集成验证。
+- 并发条件与分工按全局基线「子 Agent 并发」执行；本流程额外要求：任务清单为每个写入子 Agent 写明独占的文件分区或 worktree，任一子任务发现 Spec 冲突或架构缺口时全体暂停，回到需求变更门禁。
 
 ### 6. Review & Handoff（对抗性复核与收尾）
 - 宣称完成前执行系统性对抗性复核（根因、边界、反例、回归与验证证据），必要时跑 `code-review` 双轴审查；

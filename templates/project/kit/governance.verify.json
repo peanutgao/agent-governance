@@ -19,7 +19,7 @@
       "cwd": ".",
       "command": ["echo", "Replace with real V1 fast check (<=60s) and set configured=true"],
       "timeoutSeconds": 60,
-      "description": "本机秒级快检（lint / typecheck / 针对性单测），强制当前轮次同步跑通"
+      "description": "改动快检（改动文件 lint / 增量 typecheck / 受影响测试），每个任务当前轮次同步跑通"
     },
     "heavy-build": {
       "tier": "V3",

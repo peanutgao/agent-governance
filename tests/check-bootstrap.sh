@@ -75,7 +75,16 @@ tpl_bytes="$(wc -c <"$ROOT_DIR/templates/project/AI-GOVERNANCE.md" | tr -d '[:sp
 (( agents_bytes <= 24000 )) && pass global-agents-within-24000-bytes || fail "global-agents-within-24000-bytes ($agents_bytes)"
 (( tpl_bytes <= 23500 )) && pass template-within-23500-bytes || fail "template-within-23500-bytes ($tpl_bytes)"
 
-if grep -rnE 'global/ai-change-implementation-prompt\.md|global/git-hooks|~/\.codex/git-hooks|hengqin|三仓|grill-with-docs|fill_fillable_fields|PDF skill' \
+# 下游项目与 kit 按编号引用这些模板章节，重排时编号须保持稳定。
+anchors_ok=1
+for anchor in '1. 规则边界' '2. 正确性来源' '8. 多 Agent 并发' '11. 验证分层' '13. 依赖准入' '14. 数据、安全' '15. 禁改区' '16. Git 提交作者归属'; do
+  # 只认行首的真实标题，注释或正文里的同名文本不算。
+  awk -v a="## $anchor" 'index($0, a) == 1 { found = 1 } END { exit !found }' "$ROOT_DIR/templates/project/AI-GOVERNANCE.md" ||
+    { anchors_ok=0; printf 'missing template anchor: %s\n' "$anchor" >&2; }
+done
+(( anchors_ok )) && pass template-section-anchors-stable || fail template-section-anchors-stable
+
+if grep -rnE --exclude-dir=__pycache__ 'global/ai-change-implementation-prompt\.md|global/git-hooks|~/\.codex/git-hooks|hengqin|三仓|grill-with-docs|fill_fillable_fields|PDF skill|秒级快检|针对性单测|V1 已通过' \
   "$ROOT_DIR/AGENTS.md" "$ROOT_DIR/README.md" "$ROOT_DIR/onboarding.md" \
   "$ROOT_DIR/global" "$ROOT_DIR/scripts" "$ROOT_DIR/skills" "$ROOT_DIR/templates" >/dev/null 2>&1; then
   fail no-stale-references-or-leaks

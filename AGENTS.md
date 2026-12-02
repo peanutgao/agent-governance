@@ -17,7 +17,9 @@
 
 ## 在本仓干活时
 
-1. 改全局约束 → `global/AGENTS.md`；改详细流程 → `skills/local/ai-change-flow/SKILL.md` 及 `skills/local/ai-change-flow/references/full-flow.md`。
+1. 改全局约束 → `global/AGENTS.md`；改详细流程 → `skills/local/ai-change-flow/SKILL.md` 及 `skills/local/ai-change-flow/references/full-flow.md`；改项目快照 → `templates/project/AI-GOVERNANCE.md`（经 `project sync` 下发到所有项目）。
+   同一条规则在这三处按受众各有一份表述（个人常驻 / 流程细则 / 项目自包含）：改其中一处时 grep 另外两处，保持语义一致。
+   项目快照的 §1、§2、§8、§11、§13–§16 被下游项目与 kit 按编号引用，重排章节时保持这些编号（`tests/check-bootstrap.sh` 校验）。
 2. 改完 `bump VERSION`，再跑 `bash scripts/gov check version`。
 3. 验证：`bash scripts/gov test`（即 `tests/run-all.sh`）；分发状态：`bash scripts/gov distribute --check`。
 4. 不要直接编辑本机副本（`~/.codex/AGENTS.md` 等），它们会被下次分发覆盖。

@@ -182,7 +182,7 @@ def build_app_verify_profiles(app_root: str, slug: str) -> Dict[str, Dict[str, A
                 f"Replace with real V1 fast check (<=60s) for {app_root} and set configured=true",
             ],
             "timeoutSeconds": 60,
-            "description": f"{app_root} 本机秒级快检（lint / typecheck / 针对性单测），强制当前轮次同步跑通",
+            "description": f"{app_root} 改动快检（改动文件 lint / 增量 typecheck / 受影响测试），每个任务当前轮次同步跑通",
         },
         f"{slug}-heavy": {
             "tier": "V3",
@@ -258,7 +258,9 @@ def render_app_files(project_name: str, app_root: str) -> Dict[str, bytes]:
         f"# 在仓库根目录调用统一验证入口（先配置 governance.verify.json 并将 configured 设为 true）\n"
         f"bash scripts/governance/verify.sh submit --profile {slug}-fast --json\n"
         f"bash scripts/governance/verify.sh submit --profile {slug}-heavy --json\n\n"
-        f"# 构建 / 测试 / 原生 Lint\n"
+        f"# 改动快检（每个任务后，只查改动文件与受影响测试）\n\n"
+        f"# 全量 Lint / 测试（提交前跑一次）\n\n"
+        f"# 构建\n"
         f"```\n"
     )
     claude_md = f"# {app_root} 入口指针\n\n- 本端工程规范：[AGENTS.md](AGENTS.md)\n- 项目总入口：[{up}AGENTS.md]({up}AGENTS.md)\n"

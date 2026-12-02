@@ -1,6 +1,6 @@
 ---
 name: grilling
-description: Relentless one-question-at-a-time requirement and design interrogation using a decision tree until shared understanding is reached. Use when requirements are ambiguous, a plan needs stress-testing, or the user mentions "grilling", "grill me", "grill-me", or "challenge my thinking".
+description: Relentless one-question-at-a-time requirement and design interrogation using a decision tree until shared understanding is reached. Use when business goals, acceptance criteria, boundaries, or failure behavior are ambiguous, a plan needs stress-testing, or the user mentions "grilling", "grill me", "grill-me", "challenge my thinking", 需求澄清 or 拷问.
 ---
 
 # Grilling
@@ -11,8 +11,8 @@ Interview the user relentlessly until you reach a shared understanding. Map open
 
 1. **Look up facts first (in parallel).** If a question can be answered from the codebase, Specs, Contracts, ADRs, or environment, check it yourself with batched/parallel read-only lookups (use a fast lightweight read-only sub-agent when available). Never ask the user to confirm verifiable facts.
 2. **Prune from the root first.** Order questions by maximum pruning value: scope & Non-Goals → core architecture/route → contracts → edge behavior. Answering one root question should eliminate whole downstream subtrees.
-3. **Skip reversible defaults.** Do NOT spend a round on low-risk, easily reversible engineering defaults (naming, standard timeouts/pagination, routine copy). Pick the best-practice default and list all adopted defaults in one compact line at closure.
-4. **Strictly one question at a time, with fast-track preview.** Never dump a multi-question checklist. Ask only the single highest-value frontier question, and add a one-line preview of possible remaining branch names (no answer required) so the user can either answer one-by-one or say `"A, 其余按建议直接做"` to fast-track into implementation.
+3. **Adopt reversible defaults silently.** Low-risk, easily reversible engineering defaults (naming, standard timeouts/pagination, routine copy) take no round: pick the best-practice default and list all adopted defaults in one compact line at closure.
+4. **Strictly one question at a time, with fast-track preview.** Ask only the single highest-value frontier question (one per turn, never a checklist), and add a one-line preview of possible remaining branch names (no answer required) so the user can either answer one-by-one or say `"A, 其余按建议直接做"` to fast-track into implementation.
 5. **Verify every answer independently.** Check each answer against approved Specs, Contracts, code, or reproduction evidence. Never silently accept a factually false premise; distinguish verifiable factual conflicts from explicit business trade-offs.
 
 ## Question format
