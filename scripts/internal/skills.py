@@ -10,12 +10,13 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
 sys.dont_write_bytecode = True
-from skills_store import Store, content_key, inside, lock_file, path_key, read_json
+from skills_store import Store, content_key, inside, lock_file, path_key, read_json, remove_tree
 
 
 REPO = Path(__file__).resolve().parents[2]
@@ -37,6 +38,7 @@ READY = {"ready", "reuse"}
 EXCLUDE_FILES = frozenset({"metadata.json"})
 EXCLUDE_DIRS = frozenset({".git", "__pycache__", "__pypackages__"})
 SKIP_SCAN_DIRS = frozenset({".git", "node_modules", "__pycache__", "__pypackages__"})
+TRANSIENT_CURL_CODES = frozenset({7, 18, 28, 35, 52, 56})
 PRIORITY_SEARCH_DIRS = (
     "skills",
     "skills/.curated",
@@ -168,6 +170,9 @@ def copy_skill_dir(src, dest):
     for root, dirs, files in os.walk(src):
         dirs[:] = sorted(d for d in dirs if d not in EXCLUDE_DIRS)
         current = Path(root)
+        for dname in dirs:
+            if (current / dname).is_symlink():
+                raise ValueError(f"Skill 源目录须为独立文件，发现软链: {current / dname}")
         rel = current.relative_to(src)
         target_dir = dest / rel
         target_dir.mkdir(parents=True, exist_ok=True)
@@ -181,6 +186,21 @@ def copy_skill_dir(src, dest):
             shutil.copyfile(sp, dp)
             if os.name != "nt":
                 dp.chmod(0o755 if (sp.stat().st_mode & 0o111) else 0o644)
+
+
+def try_reuse_local(skill, candidates, destination):
+    for candidate in candidates:
+        if candidate.is_symlink() or not candidate.is_dir():
+            continue
+        try:
+            copy_skill_dir(candidate, destination)
+            if skill_key(destination, skill.name) == skill.key:
+                return destination
+        except (OSError, ValueError):
+            pass
+        if destination.exists() or destination.is_symlink():
+            remove_tree(destination)
+    return None
 
 
 def prepare_upstream_group(index, repo, commit, entries, stage, proxy):
@@ -200,12 +220,18 @@ def prepare_upstream_group(index, repo, commit, entries, stage, proxy):
     return group_sources
 
 
-def prepare_sources(skills, stage, proxy):
+def prepare_sources(skills, stage, proxy, local_cache=None):
     sources = {}
     upstream = defaultdict(list)
     for skill in skills:
         if skill.local is None:
-            upstream[(skill.source["repo"], skill.source["commit"])].append(skill)
+            reused = None
+            if local_cache and skill.name in local_cache:
+                reused = try_reuse_local(skill, local_cache[skill.name], stage / skill.name)
+            if reused is not None:
+                sources[skill.name] = reused
+            else:
+                upstream[(skill.source["repo"], skill.source["commit"])].append(skill)
         else:
             destination = stage / skill.name
             shutil.copytree(skill.local, destination, symlinks=True)
@@ -268,15 +294,32 @@ def extract_release(repo, commit, skill_paths, checkout, proxy):
     url = f"https://codeload.github.com/{repo}/tar.gz/{commit}"
     command = [
         "curl", "-fsSL", "--proto", "=https", "--proto-redir", "=https",
-        "--retry", "2", "--retry-delay", "1",
-        "--connect-timeout", "15", "--max-time", "90",
+        "--retry", "1", "--retry-delay", "1",
+        "--connect-timeout", "15", "--max-time", "180",
     ]
     if proxy:
         command.extend(["--proxy", proxy])
-    result = subprocess.run([*command, "-o", str(archive), url], check=False, timeout=100)
-    if result.returncode:
-        raise ValueError(f"下载锁定的上游版本失败: {repo}@{commit} (curl {result.returncode})")
-    extract_archive(archive, repo, commit, skill_paths, checkout)
+    attempts = 3
+    last_error = None
+    for attempt in range(1, attempts + 1):
+        archive.unlink(missing_ok=True)
+        try:
+            result = subprocess.run([*command, "-o", str(archive), url], check=False, timeout=195)
+        except subprocess.TimeoutExpired as error:
+            last_error = f"下载锁定的上游版本超时: {repo}@{commit} ({error})"
+            if attempt < attempts:
+                time.sleep(attempt)
+                continue
+            raise ValueError(last_error) from error
+        if result.returncode == 0:
+            extract_archive(archive, repo, commit, skill_paths, checkout)
+            return
+        last_error = f"下载锁定的上游版本失败: {repo}@{commit} (curl {result.returncode})"
+        if result.returncode in TRANSIENT_CURL_CODES and attempt < attempts:
+            time.sleep(attempt)
+            continue
+        raise ValueError(last_error)
+    raise ValueError(last_error or f"下载锁定的上游版本失败: {repo}@{commit}")
 
 
 def expand_config_path(raw, device):
@@ -399,11 +442,15 @@ def sync(args, skills, roots, store, state):
     report(plan, state)
     changes = [target for target in plan if target.action in CHANGES]
     if changes:
+        local_cache = defaultdict(list)
+        for target in plan:
+            if target.action in READY and not target.path.is_symlink() and target.path.is_dir():
+                local_cache[target.skill.name].append(target.path)
         with tempfile.TemporaryDirectory(prefix="governance-skills-") as temporary:
             changed_names = {target.skill.name for target in changes}
             sources = prepare_sources(
                 [skill for skill in skills if skill.name in changed_names], Path(temporary),
-                args.proxy,
+                args.proxy, local_cache=local_cache,
             )
             store.apply(
                 [(target.path, sources[target.skill.name], target.current) for target in changes],

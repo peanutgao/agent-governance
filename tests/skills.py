@@ -531,6 +531,79 @@ class SkillsTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "摘要不一致"):
                 skills_mod.prepare_sources([bad], bad_stage, None)
 
+    def test_local_digest_reuse_avoids_network_and_falls_back_on_mismatch(self):
+        commit = "4" * 40
+        skill_name = "demo-gh"
+        seed = self.sandbox / "seed-gh"
+        self.write_skill(seed, "Pinned upstream release", name=skill_name)
+        key = skills_mod.skill_key(seed, skill_name)
+        skill = skills_mod.Skill(
+            skill_name,
+            {"type": "github", "repo": "owner/demo", "path": f"skills/{skill_name}", "commit": commit},
+            None,
+            key,
+        )
+
+        # 1) 本机其他工具目录已有精确匹配摘要的副本：sync 同步到全部其余目标时不得触发网络下载。
+        shutil.copytree(seed, self.target(".agents/skills", skill_name))
+        state_root = self.home / ".local/state/agent-governance/skills"
+        state_root.mkdir(parents=True, exist_ok=True)
+        store = Store(state_root, self.home.resolve())
+        state = store.state()
+        roots = list(skills_mod.roots_for(self.home.resolve(), isolated=True))
+        args = type("Args", (), {"adopt": [], "adopt_all": False, "proxy": None})()
+
+        with patch.object(skills_mod, "extract_release", side_effect=AssertionError("unexpected download")):
+            rc = skills_mod.sync(args, [skill], roots, store, state)
+        self.assertEqual(rc, 0)
+        for target_dir in TARGETS:
+            installed = self.target(target_dir, skill_name)
+            self.assertIn("Pinned upstream release", (installed / "SKILL.md").read_text(encoding="utf-8"))
+
+        # 2) 本机候选被篡改（摘要不匹配）时不得信任，必须清理暂存并回退到上游下载。
+        tampered = self.sandbox / "tampered-gh"
+        self.write_skill(tampered, "Tampered body", name=skill_name)
+        downloads = []
+
+        def fake_extract(repo, rev, skill_paths, checkout, proxy):
+            downloads.append((repo, rev))
+            dest = checkout / "skills" / skill_name
+            shutil.copytree(seed, dest)
+
+        with tempfile.TemporaryDirectory() as tmp, patch.object(skills_mod, "extract_release", side_effect=fake_extract):
+            prepared = skills_mod.prepare_sources([skill], Path(tmp), None, local_cache={skill_name: [tampered]})
+            self.assertEqual(downloads, [("owner/demo", commit)])
+            self.assertIn("Pinned upstream release", (prepared[skill_name] / "SKILL.md").read_text(encoding="utf-8"))
+
+    def test_extract_release_retries_transient_curl_errors_and_fails_fast_on_404(self):
+        commit = "5" * 40
+        calls = []
+
+        def fake_run(cmd, check=False, timeout=None):
+            calls.append(cmd)
+            code = 35 if len(calls) == 1 else 0
+            return subprocess.CompletedProcess(cmd, code)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            checkout = Path(tmp) / "checkout"
+            with patch.object(skills_mod.subprocess, "run", side_effect=fake_run), \
+                 patch.object(skills_mod.time, "sleep") as sleep_mock, \
+                 patch.object(skills_mod, "extract_archive") as extract_mock:
+                skills_mod.extract_release("owner/demo", commit, {"skills/demo"}, checkout, None)
+            self.assertEqual(len(calls), 2)
+            sleep_mock.assert_called_once_with(1)
+            extract_mock.assert_called_once()
+
+            calls.clear()
+            with patch.object(
+                skills_mod.subprocess, "run",
+                return_value=subprocess.CompletedProcess(["curl"], 22),
+            ) as run_mock, patch.object(skills_mod.time, "sleep") as sleep_mock:
+                with self.assertRaisesRegex(ValueError, r"curl 22"):
+                    skills_mod.extract_release("owner/demo", commit, {"skills/demo"}, checkout, None)
+            self.assertEqual(run_mock.call_count, 1)
+            sleep_mock.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()
