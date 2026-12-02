@@ -29,6 +29,7 @@ TARGETS = {
     "command-code": (None, ".commandcode/skills", ""),
     "omp": (None, ".omp/agent", "skills"),
     "workbuddy-ai": ("WORKBUDDY_CONFIG_DIR", ".workbuddy-ai", "skills"),
+    "antigravity": (None, ".gemini/config/skills", ""),
 }
 NAME = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 CHANGES = {"install", "update", "adopt"}

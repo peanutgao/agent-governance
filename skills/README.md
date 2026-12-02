@@ -41,8 +41,9 @@ bash scripts/gov skills sync --adopt-all
 | Command Code | `~/.commandcode/skills` |
 | omp | `~/.omp/agent/skills` |
 | WorkBuddy AI | `~/.workbuddy-ai/skills` |
+| Antigravity | `~/.gemini/config/skills` |
 
-已配置自定义目录时以 `plan` 输出为准。在 OrbStack 内运行的工具应在 VM 内运行同步。状态检查覆盖表中的物理目录。项目级 Skills、额外插件，以及 OpenCode 的平铺或分组 Skill 也可能提供同名定义，验收时以新会话实际发现的来源为准。
+已配置自定义目录时以 `plan` 输出为准。在 OrbStack 内运行的工具应在 VM 内运行同步。状态检查覆盖表中的物理目录。Antigravity 的 `~/.gemini/config/skills` 同时覆盖 App 与 CLI；CLI 更高优先级的 `~/.gemini/antigravity-cli/skills` 与 `~/.gemini/skills` 不受本命令管理，若存在同名旧副本可能遮蔽受管版本。项目级 Skills、额外插件，以及 OpenCode 的平铺或分组 Skill 也可能提供同名定义，验收时以新会话实际发现的来源为准。
 
 ## 更新来源
 

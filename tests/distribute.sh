@@ -262,7 +262,7 @@ else
   failures=$((failures + 1))
 fi
 
-# 5. 全部分发目标落地检查（含 Zed、Amp、Copilot、OrbStack work/CLAUDE.md）。
+# 5. 全部分发目标落地检查（含 Antigravity、Zed、Amp、Copilot、OrbStack work/CLAUDE.md）。
 targets_repo="$(make_fixture targets)"
 targets_home="$TEST_ROOT/targets/home"
 run_distribution "$targets_repo" "$targets_home"
@@ -286,6 +286,7 @@ expect_symlink_or_copy link-commandcode "$canonical" "$targets_home/.commandcode
 expect_symlink_or_copy link-omp "$canonical" "$targets_home/.omp/agent/AGENTS.md"
 expect_symlink_or_copy link-zed "$canonical" "$targets_home/.config/zed/AGENTS.md"
 expect_symlink_or_copy link-amp "$canonical" "$targets_home/.config/amp/AGENTS.md"
+expect_symlink_or_copy link-antigravity "$canonical" "$targets_home/.gemini/AGENTS.md"
 
 workbuddy_rule="$targets_home/.workbuddy-ai/rules/agent-governance.md"
 if [[ -f "$workbuddy_rule" ]] && grep -q '^alwaysApply: true$' "$workbuddy_rule"; then
@@ -305,6 +306,14 @@ if [[ -L "$workbuddy_rule" ]]; then
   failures=$((failures + 1))
 else
   printf 'PASS workbuddy-rule-is-generated-file\n'
+fi
+
+if with_home "$targets_home" bash "$ROOT_DIR/scripts/gov" check paths --installed >"$TEST_ROOT/installed-paths.out" 2>&1; then
+  printf 'PASS real-repo-installed-paths-reachable\n'
+else
+  printf 'FAIL real-repo-installed-paths-reachable\n' >&2
+  cat "$TEST_ROOT/installed-paths.out" >&2 || true
+  failures=$((failures + 1))
 fi
 
 # 6. 幂等重跑不新建快照。

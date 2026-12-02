@@ -43,6 +43,7 @@ VERSION                                # 基线版本号
 | omp | `~/.omp/agent/AGENTS.md` | 软链 |
 | Zed | `~/.config/zed/AGENTS.md` | 软链 |
 | Amp | `~/.config/amp/AGENTS.md` | 软链 |
+| Antigravity | `~/.gemini/AGENTS.md` | 软链 |
 | GitHub Copilot CLI | `~/.copilot/copilot-instructions.md` | 内容副本（只认这个文件名） |
 | WorkBuddy | `~/.workbuddy-ai/rules/agent-governance.md` | 生成文件（带 frontmatter） |
 | OrbStack VM 共享入口 | `~/Documents/work/CLAUDE.md` | 内容副本（非软链：VM 内 Claude Code 等经挂载共享的 work 目录读取祖先 `CLAUDE.md`，挂载拓扑无关） |
@@ -52,7 +53,7 @@ WorkBuddy 需要单独处理：它的用户级规则是 `<configDir>/rules/*.md`
 `CLAUDE_CONFIG_DIR`、`PI_CODING_AGENT_DIR`、`XDG_CONFIG_HOME`、`OPENCODE_CONFIG_DIR`、`DSH_HOME` 与 `WORKBUDDY_CONFIG_DIR` 只在指向 `$HOME` 之下时才被采用，避免误写到真实用户目录之外；确需安装到外部目录时设 `AGENT_GOVERNANCE_ALLOW_EXTERNAL_TARGETS=1`。
 
 > 本仓分发个人全局规则和全局 Skills。项目设置、项目 hook、权限、token 和个人 memory 由各项目或本机工具维护。
-> `~/.claude/settings.json`、`settings.local.json`、`~/.workbuddy-ai/` 下的 SOUL、IDENTITY、USER、MEMORY 个人文件 和其他本机配置由个人自行维护，分发脚本不碰。
+> `~/.claude/settings.json`、`settings.local.json`、`~/.workbuddy-ai/` 下的 SOUL、IDENTITY、USER、MEMORY 个人文件、`~/.gemini/GEMINI.md`、`~/.gemini/config/rules/*.md` 与 `~/.gemini/config/plugins/*` 和其他本机配置由个人自行维护，分发脚本不碰。Antigravity 通过 `~/.gemini/AGENTS.md` 覆盖 App / CLI / IDE 扩展（无需 frontmatter）；若曾通过迁移插件生成过静态规则副本，需手动清理以避免重复注入。
 
 ### 能力边界：这是上下文约束，不是强制门禁
 

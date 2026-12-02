@@ -39,7 +39,7 @@ try {
 - `~/.codex/AGENTS.md`：全局通用 AI 开发约束；
 - `~/.codex/check-commit-attribution.sh`：commit 归属检查器，可复制进项目仓库；
 - `~/.codex/gov-verify.py`：独立零外部依赖的可移植验证队列 CLI（支持 macOS / Linux / Windows，新机部署后可直接运行 `python3 ~/.codex/gov-verify.py <submit|status|logs|cancel|wait|list|doctor>`）；
-- `~/.claude/CLAUDE.md`、`~/.pi/agent/AGENTS.md`、`~/.config/opencode/AGENTS.md`、`~/.dsh/AGENTS.md`、`~/.commandcode/AGENTS.md`、`~/.omp/agent/AGENTS.md`、`~/.config/zed/AGENTS.md`、`~/.config/amp/AGENTS.md`：Unix 上是指向真源的软链，Windows 上是普通文件副本；
+- `~/.claude/CLAUDE.md`、`~/.pi/agent/AGENTS.md`、`~/.config/opencode/AGENTS.md`、`~/.dsh/AGENTS.md`、`~/.commandcode/AGENTS.md`、`~/.omp/agent/AGENTS.md`、`~/.config/zed/AGENTS.md`、`~/.config/amp/AGENTS.md`、`~/.gemini/AGENTS.md`：Unix 上是指向真源的软链，Windows 上是普通文件副本；
 - `~/.copilot/copilot-instructions.md`：GitHub Copilot CLI 的个人级入口（内容副本，它不读 AGENTS.md）；
 - `~/.workbuddy-ai/rules/agent-governance.md`：WorkBuddy 用户级规则（带 frontmatter，是生成文件不是软链）；
 - `~/Documents/work/CLAUDE.md`：OrbStack 虚拟机共享 work 目录入口（普通文件副本，供 VM 内工具经挂载读取）；

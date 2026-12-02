@@ -57,6 +57,10 @@ EXEMPT_INSTALLED_PATHS=(
   "~/.commandcode/skills"
   "~/.omp/agent/skills"
   "~/.workbuddy-ai/skills"
+  "~/.gemini/config/skills"
+  "~/.gemini/GEMINI.md"
+  "~/.gemini/antigravity-cli/skills"
+  "~/.gemini/skills"
 )
 
 mode="repo"

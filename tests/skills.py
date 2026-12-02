@@ -20,6 +20,7 @@ from skills_store import Store, copy_path, path_key, write_json
 TARGETS = (
     ".agents/skills", ".claude/skills", ".pi/agent/skills", ".config/opencode/skills",
     ".dsh/skills", ".commandcode/skills", ".omp/agent/skills", ".workbuddy-ai/skills",
+    ".gemini/config/skills",
 )
 NAME = "distribution-probe"
 

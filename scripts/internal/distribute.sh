@@ -89,6 +89,7 @@ COMMANDCODE_DIR="$DEVICE_HOME/.commandcode"
 ZED_DIR="$XDG_DIR/zed"
 AMP_DIR="$XDG_DIR/amp"
 COPILOT_DIR="$DEVICE_HOME/.copilot"
+GEMINI_DIR="$DEVICE_HOME/.gemini"
 DSH_DIR="$(resolve_target_dir "${DSH_HOME:-}" "$DEVICE_HOME/.dsh" "DSH_HOME")"
 WORKBUDDY_DIR="$(resolve_target_dir "${WORKBUDDY_CONFIG_DIR:-}" "$DEVICE_HOME/.workbuddy-ai" "WORKBUDDY_CONFIG_DIR")"
 WORKBUDDY_RULE_PATH="$WORKBUDDY_DIR/rules/$WORKBUDDY_RULE_NAME"
@@ -121,6 +122,7 @@ LINK_TARGETS=(
   "$COMMANDCODE_DIR/AGENTS.md|commandcode"
   "$ZED_DIR/AGENTS.md|Zed"
   "$AMP_DIR/AGENTS.md|Amp"
+  "$GEMINI_DIR/AGENTS.md|Antigravity"
 )
 
 if [[ "$native_windows" == 1 ]]; then
