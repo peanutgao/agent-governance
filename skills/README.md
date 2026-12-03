@@ -49,7 +49,7 @@ bash scripts/gov skills sync --adopt-all
 
 以 [manifest.json](manifest.json) 为清单。自改版在 `local/` 下保留上游许可证。升级原版时选择上游 Git 提交，用纯 Python 从锁定 commit 归档提取目录（自动排除 `metadata.json`、`.git`、`__pycache__`、`__pypackages__`），核对 `SKILL.md`、附带资料并用 `scripts/internal/skills.py` 的 `skill_key` 计算新摘要。
 
-`bash scripts/gov install` 默认以 `skills sync --adopt-all` 同步 [清单](manifest.json) 中的全部 Skills（自动覆盖同名旧副本并保留事务快照），具体名称和来源见清单。`code-review`、`grilling`、`evaluate-business-value`、`superpowers`、`ai-change-flow`、`new-project-bootstrap` 使用仓内的本机版本。
+`bash scripts/gov install` 默认以 `skills sync --adopt-all` 同步 [清单](manifest.json) 中的全部 Skills（自动覆盖同名旧副本并保留事务快照），具体名称和来源见清单。`code-review`、`grilling`、`evaluate-business-value`、`superpowers`、`ai-change-flow`、`new-project-bootstrap`、`continuity-transitions` 使用仓内的本机版本。
 
 GitHub 源的 `path` 为 `.` 时，从仓库根目录读取 Skill。根目录源可用 `upstreamName` 声明上游名称，安装时使用清单中的名称，摘要以调整名称后的目录为准。Windows 摘要按文件内容校验，源包含 Unix 可执行位时用 `windowsDigest` 记录对应的 Windows 摘要。
 

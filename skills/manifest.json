@@ -218,6 +218,9 @@
     "new-project-bootstrap": {
       "type": "local",
       "upstream": "https://github.com/peanutgao/agent-governance"
+    },
+    "continuity-transitions": {
+      "type": "local"
     }
   }
 }

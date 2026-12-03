@@ -1,0 +1,4 @@
+interface:
+  display_name: "界面连续性动画改造"
+  short_description: "跨平台盘点生硬跳转、按价值输出 Top 10 连续过渡清单并逐条改造与无障碍验收"
+  default_prompt: "请使用 $continuity-transitions，先只读盘点当前项目的页面、路由、弹窗与列表动画现状，输出最多 10 条高价值连续过渡改造清单并等待我选号，不要直接修改代码。"
