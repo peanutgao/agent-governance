@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import shutil
+import signal
 import sqlite3
 import subprocess
 import sys
@@ -385,12 +386,17 @@ class TestVerifyCore(VerifyTestBase):
         repo = init_git_repo(
             self.sandbox / "repo-dirty",
             files={
-                ".gitignore": "ignored.log\n",
+                ".gitignore": "ignored.log\nforced.cfg\n",
                 "tracked_mod.txt": "base-mod\n",
                 "tracked_staged.txt": "base-staged\n",
                 "tracked_del.txt": "base-del\n",
+                "tracked_rm.txt": "base-rm\n",
             },
         )
+        # Force-added ignored new file and a staged deletion must both be reflected in the snapshot.
+        (repo / "forced.cfg").write_text("forced-content\n", encoding="utf-8")
+        run_git(repo, "add", "-f", "forced.cfg")
+        run_git(repo, "rm", "-q", "tracked_rm.txt")
         # Create dirty working tree with modified, staged-divergent, untracked, deleted, and ignored files.
         (repo / "tracked_mod.txt").write_text("worktree-mod-content\n", encoding="utf-8")
         (repo / "tracked_staged.txt").write_text("staged-only-version\n", encoding="utf-8")
@@ -410,7 +416,9 @@ class TestVerifyCore(VerifyTestBase):
             "'new_staged': Path('new_staged.txt').read_text().strip(), "
             "'untracked': Path('untracked.txt').read_text().strip(), "
             "'del_exists': Path('tracked_del.txt').exists(), "
-            "'ignored_exists': Path('ignored.log').exists()"
+            "'ignored_exists': Path('ignored.log').exists(), "
+            "'forced': Path('forced.cfg').read_text().strip() if Path('forced.cfg').exists() else None, "
+            "'rm_exists': Path('tracked_rm.txt').exists()"
             "}; print('SNAP_JSON:' + json.dumps(out, sort_keys=True))"
         )
         write_verify_config(
@@ -446,6 +454,8 @@ class TestVerifyCore(VerifyTestBase):
         self.assertEqual(snap_obs["untracked"], "brand-new-untracked")
         self.assertFalse(snap_obs["del_exists"])
         self.assertFalse(snap_obs["ignored_exists"])
+        self.assertEqual(snap_obs["forced"], "forced-content")
+        self.assertFalse(snap_obs["rm_exists"])
 
         # Dev worktree HEAD, index, diffs, and status MUST be 100% untouched!
         self.assertEqual(run_git(repo, "rev-parse", "HEAD").stdout, head_before)
@@ -1680,6 +1690,233 @@ elif action == "logs":
         self.assertEqual(_local_snap_refs(), remote_refs)
         dispatches = json.loads(mock_state.read_text(encoding="utf-8"))["dispatches"]
         self.assertIn(dispatches[-1]["ref"], set(remote_refs) - set(remote_refs_1))
+
+    def _cli_env(self) -> Dict[str, str]:
+        env = dict(os.environ)
+        env["PYTHONDONTWRITEBYTECODE"] = "1"
+        env[verify_mod.STATE_DIR_ENV] = str(self.state_dir)
+        return env
+
+    def test_18_sync_runs_in_same_worktree_are_serialized(self) -> None:
+        repo = init_git_repo(self.sandbox / "repo-sync-lock")
+        started = self.sandbox / "sync-lock-started"
+        write_verify_config(
+            repo,
+            {
+                "schemaVersion": 1,
+                "executor": {"type": "local-slot"},
+                "profiles": {
+                    "V3": {
+                        "mode": "sync",
+                        "command": py_cmd(
+                            f"import pathlib, time; pathlib.Path({str(started)!r}).write_text('x'); time.sleep(3)"
+                        ),
+                        "timeoutSeconds": 30,
+                    }
+                },
+            },
+        )
+        first = subprocess.Popen(
+            [sys.executable, str(VERIFY_SCRIPT), "submit", "--profile", "V3", "--repo", str(repo), "--json"],
+            cwd=str(self.sandbox),
+            env=self._cli_env(),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        try:
+            deadline = time.monotonic() + 15
+            while not started.exists() and time.monotonic() < deadline:
+                time.sleep(0.05)
+            self.assertTrue(started.exists(), "first sync run never started")
+            second, _ = self.run_json(
+                "submit", "--profile", "V3", "--repo", str(repo), expected_code=verify_mod.DEFERRED_EXIT_CODE
+            )
+            self.assertEqual(second["state"], "deferred")
+        finally:
+            out, err = first.communicate(timeout=60)
+        self.assertEqual(first.returncode, 0, err)
+        self.assertEqual(json.loads(out)["state"], "passed")
+
+    def test_19_concurrent_identical_ci_dispatch_runs_once(self) -> None:
+        repo = init_git_repo(self.sandbox / "repo-ci-race")
+        runner = self.sandbox / "slow_dispatch.py"
+        counter = self.sandbox / "dispatch-count.txt"
+        runner.write_text(
+            "import json, pathlib, sys, time\n"
+            "action = sys.argv[1]\n"
+            "if action == 'dispatch':\n"
+            "    counter = pathlib.Path(sys.argv[2])\n"
+            "    with counter.open('a') as fh:\n"
+            "        fh.write('x\\n')\n"
+            "    time.sleep(1.0)\n"
+            "    n = len(counter.read_text().splitlines())\n"
+            "    print(json.dumps({'run_id': f'ext-{n}', 'state': 'queued'}))\n"
+            "elif action == 'poll':\n"
+            "    print(json.dumps({'state': 'queued'}))\n"
+            "else:\n"
+            "    print(json.dumps({'ok': True}))\n",
+            encoding="utf-8",
+        )
+        write_verify_config(
+            repo,
+            {
+                "schemaVersion": 1,
+                "executor": {
+                    "type": "ci-dispatch",
+                    "ci": {
+                        "provider": "command",
+                        "dispatchCommand": [sys.executable, str(runner), "dispatch", str(counter)],
+                        "pollCommand": [sys.executable, str(runner), "poll", "{run_id}"],
+                        "cancelCommand": [sys.executable, str(runner), "cancel", "{run_id}"],
+                        "logsCommand": [sys.executable, str(runner), "logs", "{run_id}"],
+                    },
+                },
+                "profiles": {"V2": {"mode": "async", "command": py_cmd("print('unused-locally')")}},
+            },
+        )
+        argv = [sys.executable, str(VERIFY_SCRIPT), "submit", "--profile", "V2", "--repo", str(repo), "--json"]
+        procs = [
+            subprocess.Popen(argv, cwd=str(self.sandbox), env=self._cli_env(), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            for _ in range(2)
+        ]
+        results = [p.communicate(timeout=60) for p in procs]
+        for p, (_, err) in zip(procs, results):
+            self.assertEqual(p.returncode, 0, err)
+        payloads = [json.loads(out) for out, _ in results]
+        self.assertEqual(len(counter.read_text().splitlines()), 1)
+        self.assertEqual(sorted(bool(pl["deduplicated"]) for pl in payloads), [False, True])
+        self.assertEqual(payloads[0]["job_id"], payloads[1]["job_id"])
+
+    def test_20_terminated_sync_run_stops_build_before_releasing_lock(self) -> None:
+        if os.name == "nt":
+            self.skipTest("POSIX termination signals only")
+        repo = init_git_repo(self.sandbox / "repo-sync-term")
+        pid_file = self.sandbox / "sync-term-child.pid"
+        write_verify_config(
+            repo,
+            {
+                "schemaVersion": 1,
+                "executor": {"type": "local-slot"},
+                "profiles": {
+                    "V3": {
+                        "mode": "sync",
+                        # The build ignores SIGTERM, so cleanup has to reach SIGKILL while a second signal arrives.
+                        "command": py_cmd(
+                            "import os, pathlib, signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); "
+                            f"pathlib.Path({str(pid_file)!r}).write_text(str(os.getpid())); time.sleep(30)"
+                        ),
+                        "timeoutSeconds": 60,
+                    }
+                },
+            },
+        )
+        proc = subprocess.Popen(
+            [sys.executable, str(VERIFY_SCRIPT), "submit", "--profile", "V3", "--repo", str(repo), "--json"],
+            cwd=str(self.sandbox),
+            env=self._cli_env(),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        try:
+            deadline = time.monotonic() + 15
+            while not (pid_file.exists() and pid_file.read_text().strip()) and time.monotonic() < deadline:
+                time.sleep(0.05)
+            self.assertTrue(pid_file.exists(), "sync build never started")
+            child_pid = int(pid_file.read_text().strip())
+            proc.send_signal(signal.SIGTERM)
+            time.sleep(0.3)
+            if proc.poll() is None:
+                proc.send_signal(signal.SIGTERM)
+            proc.communicate(timeout=30)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.communicate()
+        self.assertEqual(proc.returncode, 128 + signal.SIGTERM)
+        self.assertFalse(
+            verify_mod.is_process_alive(child_pid), "build kept running in the worktree after its lock was released"
+        )
+
+    def test_22_sync_run_keeps_ignored_sighup(self) -> None:
+        if os.name == "nt":
+            self.skipTest("POSIX termination signals only")
+        repo = init_git_repo(self.sandbox / "repo-sync-nohup")
+        started = self.sandbox / "sync-nohup-started"
+        write_verify_config(
+            repo,
+            {
+                "schemaVersion": 1,
+                "executor": {"type": "local-slot"},
+                "profiles": {
+                    "V3": {
+                        "mode": "sync",
+                        "command": py_cmd(f"import pathlib, time; pathlib.Path({str(started)!r}).write_text('x'); time.sleep(1.5)"),
+                        "timeoutSeconds": 30,
+                    }
+                },
+            },
+        )
+        proc = subprocess.Popen(
+            [sys.executable, str(VERIFY_SCRIPT), "submit", "--profile", "V3", "--repo", str(repo), "--json"],
+            cwd=str(self.sandbox),
+            env=self._cli_env(),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            preexec_fn=lambda: signal.signal(signal.SIGHUP, signal.SIG_IGN),  # as under nohup
+        )
+        deadline = time.monotonic() + 15
+        while not started.exists() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        self.assertTrue(started.exists(), "sync build never started")
+        proc.send_signal(signal.SIGHUP)
+        out, err = proc.communicate(timeout=30)
+        self.assertEqual(proc.returncode, 0, err)
+        self.assertEqual(json.loads(out)["state"], "passed")
+
+    def test_21_waiter_does_not_redispatch_after_failed_ci_dispatch(self) -> None:
+        repo = init_git_repo(self.sandbox / "repo-ci-fail-race")
+        runner = self.sandbox / "failing_dispatch.py"
+        counter = self.sandbox / "failing-dispatch-count.txt"
+        runner.write_text(
+            "import pathlib, sys, time\n"
+            "if sys.argv[1] == 'dispatch':\n"
+            "    with pathlib.Path(sys.argv[2]).open('a') as fh:\n"
+            "        fh.write('x\\n')\n"
+            "    time.sleep(3.0)\n"
+            "    sys.exit(1)\n"
+            "print('{}')\n",
+            encoding="utf-8",
+        )
+        write_verify_config(
+            repo,
+            {
+                "schemaVersion": 1,
+                "executor": {
+                    "type": "ci-dispatch",
+                    "ci": {
+                        "provider": "command",
+                        "dispatchCommand": [sys.executable, str(runner), "dispatch", str(counter)],
+                        "pollCommand": [sys.executable, str(runner), "poll", "{run_id}"],
+                        "cancelCommand": [sys.executable, str(runner), "cancel", "{run_id}"],
+                        "logsCommand": [sys.executable, str(runner), "logs", "{run_id}"],
+                    },
+                },
+                "profiles": {"V2": {"mode": "async", "command": py_cmd("print('unused-locally')")}},
+            },
+        )
+        argv = [sys.executable, str(VERIFY_SCRIPT), "submit", "--profile", "V2", "--repo", str(repo), "--json"]
+        procs = [
+            subprocess.Popen(argv, cwd=str(self.sandbox), env=self._cli_env(), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            for _ in range(2)
+        ]
+        results = [p.communicate(timeout=60) for p in procs]
+        self.assertEqual(len(counter.read_text().splitlines()), 1)
+        self.assertEqual(sorted(p.returncode for p in procs), [1, verify_mod.DEFERRED_EXIT_CODE], results)
+        deferred = next(json.loads(out) for p, (out, _) in zip(procs, results) if p.returncode == verify_mod.DEFERRED_EXIT_CODE)
+        self.assertEqual(deferred["state"], "deferred")
 
 
 if __name__ == "__main__":

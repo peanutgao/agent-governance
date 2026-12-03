@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import dataclasses
 import datetime
 import errno
@@ -21,7 +22,7 @@ import tempfile
 import time
 import uuid
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple, TypeVar
+from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence, Set, Tuple, TypeVar
 from urllib.parse import urlsplit
 
 sys.dont_write_bytecode = True
@@ -34,6 +35,9 @@ TERMINAL_STATES = frozenset(
     {"passed", "failed", "cancelled", "interrupted", "superseded", "timeout"}
 )
 ACTIVE_STATES = frozenset({"queued", "running"})
+# 取不到工作树同步锁时的退出码：未执行（deferred），不等于通过或失败。
+DEFERRED_EXIT_CODE = 75
+CI_DISPATCH_LOCK_TIMEOUT = 300.0
 VALID_EXECUTORS = frozenset({"local-slot", "ci-dispatch"})
 VALID_CI_PROVIDERS = frozenset({"github-actions", "command"})
 VALID_MODES = frozenset({"sync", "async"})
@@ -843,6 +847,71 @@ def worker_lock_path(state_dir: Path, repo_id: str) -> Path:
     return state_dir / "locks" / f"{repo_id}.worker.lock"
 
 
+def sync_lock_path(state_dir: Path, repo_id: str, worktree_id: str) -> Path:
+    return state_dir / "locks" / f"{repo_id}.{worktree_id}.sync.lock"
+
+
+def dispatch_lock_path(state_dir: Path, idem_key: str) -> Path:
+    return state_dir / "locks" / f"{idem_key}.dispatch.lock"
+
+
+def acquire_with_timeout(lock: "KernelLock", timeout: float) -> bool:
+    deadline = time.monotonic() + timeout
+    while not lock.try_acquire():
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.1)
+    return True
+
+
+class TerminationGuard:
+    """同步构建期间把 SIGTERM / SIGHUP 转成 SystemExit，让 finally 先结束子进程树、再释放锁。
+
+    默认处理会直接结束本进程：独立会话里的构建继续占用工作树，锁却已随进程释放。
+    收到信号后忽略后续同类信号，清理不会被再次打断；启动子进程期间收到的信号推迟到拿到进程句柄后处理。
+    已被忽略的信号（如 nohup 下的 SIGHUP）保持忽略。SIGKILL 无法拦截；非主线程无法设置处理器时不生效。
+    """
+
+    def __init__(self) -> None:
+        self._previous: List[Tuple[int, Any]] = []
+        self._spawning = False
+        self._pending: Optional[int] = None
+
+    def __enter__(self) -> "TerminationGuard":
+        if os.name != "nt":
+            for signum in (signal.SIGTERM, signal.SIGHUP):
+                if signal.getsignal(signum) is signal.SIG_IGN:
+                    continue
+                try:
+                    self._previous.append((signum, signal.signal(signum, self._handle)))
+                except ValueError:
+                    break
+        return self
+
+    def __exit__(self, *_exc: Any) -> None:
+        for signum, handler in self._previous:
+            signal.signal(signum, handler if handler is not None else signal.SIG_DFL)
+        self._previous = []
+
+    def _handle(self, signum: int, _frame: Any) -> None:
+        for handled, _ in self._previous:
+            signal.signal(handled, signal.SIG_IGN)
+        if self._spawning:
+            self._pending = signum
+            return
+        raise SystemExit(128 + signum)
+
+    @contextlib.contextmanager
+    def spawning(self) -> Iterator[None]:
+        self._spawning = True
+        try:
+            yield
+        finally:
+            self._spawning = False
+            if self._pending is not None:
+                raise SystemExit(128 + self._pending)
+
+
 def slot_dir_path(state_dir: Path, repo_id: str, generation: int = 1) -> Path:
     return state_dir / "slots" / repo_id / f"slot-{generation}"
 
@@ -1047,6 +1116,21 @@ def snapshot_tree_non_invasive(repo_root: Path, hooks_dir: Path) -> Tuple[str, O
         if head_commit:
             run_git(["read-tree", "HEAD"], cwd=repo_root, hooks_dir=hooks_dir, env_extra=idx_env)
         run_git(["add", "-A"], cwd=repo_root, hooks_dir=hooks_dir, env_extra=idx_env)
+        # add -A 不收被忽略的路径：真实索引里已跟踪（含强制添加）的被忽略文件按工作区内容补进快照。
+        forced_proc = run_git(
+            ["ls-files", "-z", "--cached", "--ignored", "--exclude-standard"],
+            cwd=repo_root,
+            hooks_dir=hooks_dir,
+        )
+        forced_paths = [p for p in forced_proc.stdout.split("\0") if p and os.path.lexists(repo_root / p)]
+        if forced_paths:
+            run_git(
+                ["add", "-f", "--pathspec-from-file=-", "--pathspec-file-nul"],
+                cwd=repo_root,
+                hooks_dir=hooks_dir,
+                env_extra=idx_env,
+                input_text="\0".join(forced_paths),
+            )
         tree_proc = run_git(["write-tree"], cwd=repo_root, hooks_dir=hooks_dir, env_extra=idx_env)
         tree_hash = tree_proc.stdout.strip()
         if not tree_hash:
@@ -1556,6 +1640,21 @@ class SyncExecutor(BaseExecutor):
     evidence_trust = "local_dev"
 
     def dispatch(self, job_ctx: JobContext) -> Tuple[Dict[str, Any], bool]:
+        # 同步验证直接在真实工作树里运行：同一工作树串行，取不到锁标 deferred，不排队重试。
+        lock = KernelLock(sync_lock_path(self.state_dir, job_ctx.repo.repo_id, job_ctx.repo.worktree_id))
+        if not lock.try_acquire():
+            raise VerifyError(
+                "Another synchronous verification is running in this worktree; this run is deferred "
+                "(not executed, not passed). Submit again after it finishes.",
+                exit_code=DEFERRED_EXIT_CODE,
+                details={"state": "deferred"},
+            )
+        try:
+            return self._dispatch_locked(job_ctx)
+        finally:
+            lock.release()
+
+    def _dispatch_locked(self, job_ctx: JobContext) -> Tuple[Dict[str, Any], bool]:
         job_id = new_job_id()
         log_path = log_file_path(self.state_dir, job_id)
         log_path.parent.mkdir(parents=True, exist_ok=True)
@@ -1583,9 +1682,10 @@ class SyncExecutor(BaseExecutor):
         launch_error = ""
         proc: Optional[subprocess.Popen] = None
 
-        with open(log_path, "wb") as log_fh:
+        with open(log_path, "wb") as log_fh, TerminationGuard() as guard:
             try:
-                proc = subprocess.Popen(argv, stdout=log_fh, **popen_kwargs)
+                with guard.spawning():
+                    proc = subprocess.Popen(argv, stdout=log_fh, **popen_kwargs)
                 # With start_new_session=True (setsid), pgid == proc.pid on POSIX without racing fast exit.
                 pgid = proc.pid
                 try:
@@ -2121,174 +2221,196 @@ class CIExecutor(BaseExecutor):
             self.executor_type,
         )
 
-        # Deduplicate before pushing snapshot or calling remote CI API.
-        existing = self.conn.execute(
-            """
-            SELECT * FROM queue_jobs
-             WHERE idempotency_key = ?
-               AND state IN ('queued', 'running')
-             ORDER BY rowid DESC
-             LIMIT 1
-            """,
-            (idem_key,),
-        ).fetchone()
-        if existing is not None:
-            active = checked_ci_evidence(row_to_dict(existing))
-            if (
-                active["state"] in ACTIVE_STATES
-                and active["ci_provider"] == provider
-                and (
-                    push_snapshot
-                    or (active["commit_sha"], active["snapshot_ref"]) == (commit_sha, snapshot_ref)
-                )
-                and stored_ci_config(active) == ci_cfg
-            ):
-                return active, True
-
-        pushed_remote_ref = False
-        local_pinned_ref = ""
-        dispatch_accepted = False
+        # 从查重到登记全程持有同 key 派发锁，并发的相同提交只派发一次。等过锁的提交只复用已登记的任务：
+        # 持锁方没有登记任务（派发失败，或结果不确定、可能已产生远端运行）时不再自行派发。
+        dispatch_lock = KernelLock(dispatch_lock_path(self.state_dir, idem_key))
+        contended = not dispatch_lock.try_acquire()
+        if contended and not acquire_with_timeout(dispatch_lock, CI_DISPATCH_LOCK_TIMEOUT):
+            raise VerifyError(
+                "An identical CI dispatch is still in progress; this run is deferred (not dispatched, not passed). "
+                "Check `status` before submitting again.",
+                exit_code=DEFERRED_EXIT_CODE,
+                details={"state": "deferred"},
+            )
         try:
-            if push_snapshot:
-                commit_sha, snapshot_ref = commit_and_pin_tree(
-                    job_ctx.repo.repo_root, tree_hash, head_commit, job_id, hooks_dir
-                )
-                local_pinned_ref = snapshot_ref
-                run_git(
-                    ["push", remote, f"{snapshot_ref}:{snapshot_ref}"],
-                    cwd=job_ctx.repo.repo_root,
-                    hooks_dir=hooks_dir,
-                )
-                pushed_remote_ref = True
-                dispatch_ref = str(ci_cfg.get("targetRef") or snapshot_ref)
-
-            dispatched_at = utc_now_iso()
-            log_path = log_file_path(self.state_dir, job_id)
-            log_path.parent.mkdir(parents=True, exist_ok=True)
-            remote_run_id = ""
-            remote_url = ""
-            initial_state = "queued"
-
-            tokens = {
-                "{job_id}": job_id,
-                "{profile}": job_ctx.profile["name"],
-                "{tree_hash}": tree_hash,
-                "{snapshot_ref}": snapshot_ref,
-                "{commit_sha}": commit_sha,
-                "{run_id}": "",
-                "{repo_root}": str(job_ctx.repo.repo_root),
-            }
-
-            if provider == "github-actions":
-                cli_bin = str(ci_cfg.get("cliBinary") or "gh")
-                workflow = str(ci_cfg.get("workflow") or "")
-                if not workflow:
-                    raise VerifyError("github-actions CI provider requires 'workflow'")
-                bound_repository = ci_cfg["boundRepository"]
-                argv = [cli_bin, "workflow", "run", workflow, "--ref", dispatch_ref, "--repo", bound_repository]
-                inputs = ci_cfg.get("inputs") or {}
-                for k in sorted(inputs.keys()):
-                    rendered_val = substitute_tokens([str(inputs[k])], tokens)[0]
-                    argv.extend(["-f", f"{k}={rendered_val}"])
-                try:
-                    proc = self._run_external(argv, cwd=job_ctx.repo.repo_root)
-                except subprocess.TimeoutExpired as exc:
-                    dispatch_accepted = True
-                    raise VerifyError("GitHub Actions dispatch timed out and may have started. Check the workflow before retrying.") from exc
-                combined = (proc.stdout or "") + (proc.stderr or "")
-                log_path.write_text(combined, encoding="utf-8")
-                if proc.returncode != 0:
-                    raise VerifyError(f"CI workflow dispatch failed ({cli_bin}): {combined.strip()}")
-                dispatch_accepted = True
-                remote_url = proc.stdout.strip()
-                run_ref = github_run_ref(remote_url)
-                if run_ref is None or run_ref[0] != bound_repository.lower():
-                    raise VerifyError(
-                        "GitHub Actions did not return an exact run URL for the configured repository. "
-                        "The workflow may already have started. Check it before retrying and use a gh version that returns run URLs."
+            # Deduplicate before pushing snapshot or calling remote CI API.
+            existing = self.conn.execute(
+                """
+                SELECT * FROM queue_jobs
+                 WHERE idempotency_key = ?
+                   AND state IN ('queued', 'running')
+                 ORDER BY rowid DESC
+                 LIMIT 1
+                """,
+                (idem_key,),
+            ).fetchone()
+            if existing is not None:
+                active = checked_ci_evidence(row_to_dict(existing))
+                if (
+                    active["state"] in ACTIVE_STATES
+                    and active["ci_provider"] == provider
+                    and (
+                        push_snapshot
+                        or (active["commit_sha"], active["snapshot_ref"]) == (commit_sha, snapshot_ref)
                     )
-                remote_run_id = run_ref[1]
-            else:
-                dispatch_cmd = ci_cfg.get("dispatchCommand") or []
-                if not dispatch_cmd:
-                    raise VerifyError("command CI provider requires 'dispatchCommand'")
-                argv = substitute_tokens(dispatch_cmd, tokens)
-                proc = self._run_external(argv, cwd=job_ctx.repo.repo_root)
-                combined = (proc.stdout or "") + (proc.stderr or "")
-                log_path.write_text(combined, encoding="utf-8")
-                if proc.returncode != 0:
-                    raise VerifyError(f"CI dispatchCommand failed (exit {proc.returncode}): {combined.strip()}")
-                try:
-                    parsed = json.loads((proc.stdout or "").strip())
-                except Exception as exc:
-                    raise VerifyError(f"CI dispatchCommand must output JSON on stdout: {exc}") from exc
-                if not isinstance(parsed, dict) or not str(parsed.get("run_id") or "").strip():
-                    raise VerifyError("CI dispatchCommand JSON output must contain non-empty 'run_id'")
-                remote_run_id = str(parsed["run_id"]).strip()
-                remote_url = str(parsed.get("url") or "").strip()
-                if parsed.get("state") in ("queued", "running"):
-                    initial_state = str(parsed["state"])
-
-            now = utc_now_iso()
-
-            def _insert_ci(cur: sqlite3.Cursor) -> None:
-                cur.execute(
-                    """
-                    INSERT INTO queue_jobs (
-                        job_id, repo_id, worktree_id, repo_root, git_common_dir,
-                        profile, mode, executor, state, durable, evidence_trust,
-                        idempotency_key, tree_hash, snapshot_commit, snapshot_ref,
-                        command_json, cwd, env_json, timeout_seconds,
-                        preserve_untracked_json, keep_snapshots, log_path,
-                        ci_provider, ci_config_json, remote_run_id, remote_url,
-                        commit_sha, dispatched_at, created_at, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, 'async', 'ci-dispatch', ?, 1, 'remote_ci_trusted',
-                              ?, ?, ?, ?, ?, ?, ?, ?, '[]', 20, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    (
-                        job_id,
-                        job_ctx.repo.repo_id,
-                        job_ctx.repo.worktree_id,
-                        str(job_ctx.repo.repo_root),
-                        str(job_ctx.repo.git_common_dir),
-                        job_ctx.profile["name"],
-                        initial_state,
-                        idem_key,
-                        tree_hash,
-                        commit_sha,
-                        snapshot_ref,
-                        json.dumps(job_ctx.profile["command"], ensure_ascii=False),
-                        job_ctx.profile["cwd"],
-                        json.dumps(job_ctx.profile["env"], ensure_ascii=False),
-                        float(job_ctx.profile["timeoutSeconds"]),
-                        str(log_path),
-                        provider,
-                        json.dumps(ci_cfg, ensure_ascii=False),
-                        remote_run_id,
-                        remote_url,
-                        commit_sha,
-                        dispatched_at,
-                        now,
-                        now,
-                    ),
+                    and stored_ci_config(active) == ci_cfg
+                ):
+                    return active, True
+            if contended:
+                raise VerifyError(
+                    "A concurrent identical CI dispatch ended without a recorded run (it failed, or its result is "
+                    "uncertain and a remote run may exist); this run is deferred. Check `status` and the CI provider "
+                    "before submitting again.",
+                    exit_code=DEFERRED_EXIT_CODE,
+                    details={"state": "deferred"},
                 )
 
-            run_immediate_tx(self.conn, _insert_ci)
-        except Exception:
-            if not dispatch_accepted and local_pinned_ref:
-                delete_snapshot_ref(job_ctx.repo.git_common_dir, local_pinned_ref, hooks_dir)
-            if not dispatch_accepted and pushed_remote_ref and local_pinned_ref:
-                run_git(
-                    ["push", remote, f":{local_pinned_ref}"],
-                    cwd=job_ctx.repo.repo_root,
-                    hooks_dir=hooks_dir,
-                    check=False,
-                )
-            raise
+            pushed_remote_ref = False
+            local_pinned_ref = ""
+            dispatch_accepted = False
+            try:
+                if push_snapshot:
+                    commit_sha, snapshot_ref = commit_and_pin_tree(
+                        job_ctx.repo.repo_root, tree_hash, head_commit, job_id, hooks_dir
+                    )
+                    local_pinned_ref = snapshot_ref
+                    run_git(
+                        ["push", remote, f"{snapshot_ref}:{snapshot_ref}"],
+                        cwd=job_ctx.repo.repo_root,
+                        hooks_dir=hooks_dir,
+                    )
+                    pushed_remote_ref = True
+                    dispatch_ref = str(ci_cfg.get("targetRef") or snapshot_ref)
 
-        row = fetch_job(self.conn, job_id)
-        assert row is not None
-        return row, False
+                dispatched_at = utc_now_iso()
+                log_path = log_file_path(self.state_dir, job_id)
+                log_path.parent.mkdir(parents=True, exist_ok=True)
+                remote_run_id = ""
+                remote_url = ""
+                initial_state = "queued"
+
+                tokens = {
+                    "{job_id}": job_id,
+                    "{profile}": job_ctx.profile["name"],
+                    "{tree_hash}": tree_hash,
+                    "{snapshot_ref}": snapshot_ref,
+                    "{commit_sha}": commit_sha,
+                    "{run_id}": "",
+                    "{repo_root}": str(job_ctx.repo.repo_root),
+                }
+
+                if provider == "github-actions":
+                    cli_bin = str(ci_cfg.get("cliBinary") or "gh")
+                    workflow = str(ci_cfg.get("workflow") or "")
+                    if not workflow:
+                        raise VerifyError("github-actions CI provider requires 'workflow'")
+                    bound_repository = ci_cfg["boundRepository"]
+                    argv = [cli_bin, "workflow", "run", workflow, "--ref", dispatch_ref, "--repo", bound_repository]
+                    inputs = ci_cfg.get("inputs") or {}
+                    for k in sorted(inputs.keys()):
+                        rendered_val = substitute_tokens([str(inputs[k])], tokens)[0]
+                        argv.extend(["-f", f"{k}={rendered_val}"])
+                    try:
+                        proc = self._run_external(argv, cwd=job_ctx.repo.repo_root)
+                    except subprocess.TimeoutExpired as exc:
+                        dispatch_accepted = True
+                        raise VerifyError("GitHub Actions dispatch timed out and may have started. Check the workflow before retrying.") from exc
+                    combined = (proc.stdout or "") + (proc.stderr or "")
+                    log_path.write_text(combined, encoding="utf-8")
+                    if proc.returncode != 0:
+                        raise VerifyError(f"CI workflow dispatch failed ({cli_bin}): {combined.strip()}")
+                    dispatch_accepted = True
+                    remote_url = proc.stdout.strip()
+                    run_ref = github_run_ref(remote_url)
+                    if run_ref is None or run_ref[0] != bound_repository.lower():
+                        raise VerifyError(
+                            "GitHub Actions did not return an exact run URL for the configured repository. "
+                            "The workflow may already have started. Check it before retrying and use a gh version that returns run URLs."
+                        )
+                    remote_run_id = run_ref[1]
+                else:
+                    dispatch_cmd = ci_cfg.get("dispatchCommand") or []
+                    if not dispatch_cmd:
+                        raise VerifyError("command CI provider requires 'dispatchCommand'")
+                    argv = substitute_tokens(dispatch_cmd, tokens)
+                    proc = self._run_external(argv, cwd=job_ctx.repo.repo_root)
+                    combined = (proc.stdout or "") + (proc.stderr or "")
+                    log_path.write_text(combined, encoding="utf-8")
+                    if proc.returncode != 0:
+                        raise VerifyError(f"CI dispatchCommand failed (exit {proc.returncode}): {combined.strip()}")
+                    try:
+                        parsed = json.loads((proc.stdout or "").strip())
+                    except Exception as exc:
+                        raise VerifyError(f"CI dispatchCommand must output JSON on stdout: {exc}") from exc
+                    if not isinstance(parsed, dict) or not str(parsed.get("run_id") or "").strip():
+                        raise VerifyError("CI dispatchCommand JSON output must contain non-empty 'run_id'")
+                    remote_run_id = str(parsed["run_id"]).strip()
+                    remote_url = str(parsed.get("url") or "").strip()
+                    if parsed.get("state") in ("queued", "running"):
+                        initial_state = str(parsed["state"])
+
+                now = utc_now_iso()
+
+                def _insert_ci(cur: sqlite3.Cursor) -> None:
+                    cur.execute(
+                        """
+                        INSERT INTO queue_jobs (
+                            job_id, repo_id, worktree_id, repo_root, git_common_dir,
+                            profile, mode, executor, state, durable, evidence_trust,
+                            idempotency_key, tree_hash, snapshot_commit, snapshot_ref,
+                            command_json, cwd, env_json, timeout_seconds,
+                            preserve_untracked_json, keep_snapshots, log_path,
+                            ci_provider, ci_config_json, remote_run_id, remote_url,
+                            commit_sha, dispatched_at, created_at, updated_at
+                        ) VALUES (?, ?, ?, ?, ?, ?, 'async', 'ci-dispatch', ?, 1, 'remote_ci_trusted',
+                                  ?, ?, ?, ?, ?, ?, ?, ?, '[]', 20, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            job_id,
+                            job_ctx.repo.repo_id,
+                            job_ctx.repo.worktree_id,
+                            str(job_ctx.repo.repo_root),
+                            str(job_ctx.repo.git_common_dir),
+                            job_ctx.profile["name"],
+                            initial_state,
+                            idem_key,
+                            tree_hash,
+                            commit_sha,
+                            snapshot_ref,
+                            json.dumps(job_ctx.profile["command"], ensure_ascii=False),
+                            job_ctx.profile["cwd"],
+                            json.dumps(job_ctx.profile["env"], ensure_ascii=False),
+                            float(job_ctx.profile["timeoutSeconds"]),
+                            str(log_path),
+                            provider,
+                            json.dumps(ci_cfg, ensure_ascii=False),
+                            remote_run_id,
+                            remote_url,
+                            commit_sha,
+                            dispatched_at,
+                            now,
+                            now,
+                        ),
+                    )
+
+                run_immediate_tx(self.conn, _insert_ci)
+            except Exception:
+                if not dispatch_accepted and local_pinned_ref:
+                    delete_snapshot_ref(job_ctx.repo.git_common_dir, local_pinned_ref, hooks_dir)
+                if not dispatch_accepted and pushed_remote_ref and local_pinned_ref:
+                    run_git(
+                        ["push", remote, f":{local_pinned_ref}"],
+                        cwd=job_ctx.repo.repo_root,
+                        hooks_dir=hooks_dir,
+                        check=False,
+                    )
+                raise
+
+            row = fetch_job(self.conn, job_id)
+            assert row is not None
+            return row, False
+        finally:
+            dispatch_lock.release()
 
     def _map_gh_state(self, status: str, conclusion: str) -> str:
         st = (status or "").lower()
