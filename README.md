@@ -161,7 +161,7 @@ bash <project>/scripts/governance/install-hooks.sh
 
 ### 同步单文件公共治理快照（既有项目向后兼容）
 
-项目仓库的 `AI-GOVERNANCE.md` 是本仓 `templates/project/AI-GOVERNANCE.md` 的生成物，不是第二份可手改真源。公共规则合入治理仓并发布相应版本后，更新消费项目的快照。向 Git 项目写入时会检查远端默认分支新鲜度与现有快照的 Git 状态。
+项目仓库的 `AI-GOVERNANCE.md` 是本仓 `templates/project/AI-GOVERNANCE.md` 的生成物，不是第二份可手改真源。公共规则合入治理仓并发布相应版本后，更新消费项目的快照。向 Git 项目写入时会检查远端默认分支新鲜度与现有快照的 Git 状态；非 Git 项目没有版本兜底，只覆盖自洽的脚本产物，手写或改过的快照拒绝覆盖。
 
 ```bash
 # 1. 在治理仓发布已通过检查的新版本

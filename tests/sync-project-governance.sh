@@ -121,7 +121,8 @@ git -C "$discover_repo" commit -q -m "chore: fixture"
 
 mkdir -p "$discover_root/included-agents" "$discover_root/included-snapshot" "$discover_root/My App" "$discover_root/not-a-repo"
 printf '# entry\n' >"$discover_root/included-agents/AGENTS.md"
-printf '# snapshot\n' >"$discover_root/included-snapshot/AI-GOVERNANCE.md"
+# 以已有的脚本生成快照作为发现标记（非 Git 项目里的手写快照会被拒绝覆盖）。
+cp "$TEST_ROOT/proj-backend/AI-GOVERNANCE.md" "$discover_root/included-snapshot/AI-GOVERNANCE.md"
 printf '# space repo\n' >"$discover_root/My App/AGENTS.md"
 printf 'unrelated\n' >"$discover_root/not-a-repo/notes.txt"
 
@@ -236,6 +237,29 @@ if bash "$SCRIPT" --root "$TEST_ROOT/empty-root" >"$TEST_ROOT/empty.out" 2>&1; t
   failures=$((failures + 1))
 else
   printf 'PASS empty-root-fails\n'
+fi
+
+# 非 Git 项目里人工编写的快照没有版本兜底，必须拒绝覆盖；自洽的脚本产物仍可更新。
+handwritten_root="$TEST_ROOT/handwritten-root"
+mkdir -p "$handwritten_root/plain-app"
+printf '# 手写的项目治理规则\n' >"$handwritten_root/plain-app/AI-GOVERNANCE.md"
+printf '# plain\n' >"$handwritten_root/plain-app/AGENTS.md"
+if bash "$SCRIPT" --root "$handwritten_root" --repos plain-app >"$TEST_ROOT/handwritten.out" 2>&1 ||
+  ! grep -q '^# 手写的项目治理规则$' "$handwritten_root/plain-app/AI-GOVERNANCE.md"; then
+  printf 'FAIL non-git-handwritten-snapshot-not-overwritten\n' >&2
+  cat "$TEST_ROOT/handwritten.out" >&2
+  failures=$((failures + 1))
+else
+  printf 'PASS non-git-handwritten-snapshot-not-overwritten\n'
+fi
+rm -f "$handwritten_root/plain-app/AI-GOVERNANCE.md"
+if bash "$SCRIPT" --root "$handwritten_root" --repos plain-app >"$TEST_ROOT/regen.out" 2>&1 &&
+  bash "$SCRIPT" --root "$handwritten_root" --repos plain-app >"$TEST_ROOT/regen2.out" 2>&1; then
+  printf 'PASS non-git-generated-snapshot-still-updates\n'
+else
+  printf 'FAIL non-git-generated-snapshot-still-updates\n' >&2
+  cat "$TEST_ROOT/regen.out" "$TEST_ROOT/regen2.out" >&2
+  failures=$((failures + 1))
 fi
 
 if (( failures > 0 )); then

@@ -190,6 +190,10 @@ for repo in "${REPOS[@]}"; do
       printf '错误: 快照未被 Git 跟踪，拒绝覆盖: %s\n' "$dest" >&2
       exit 1
     fi
+  elif [[ "$mode" == write && -f "$dest" ]] && ! snapshot_is_generated "$dest"; then
+    # 非 Git 项目没有版本兜底：只覆盖自洽的脚本产物，人工编写或改过的快照拒绝覆盖。
+    printf '错误: 快照不是自洽的脚本产物（可能含人工改动），非 Git 项目无法恢复，拒绝覆盖: %s\n' "$dest" >&2
+    exit 1
   fi
 done
 
