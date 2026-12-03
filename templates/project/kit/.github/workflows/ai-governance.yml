@@ -17,6 +17,8 @@ on:
 
 permissions:
   contents: read
+  # push 事件读取引入该提交的 PR 正文（Spec-Exempt 可写在 PR 正文）。
+  pull-requests: read
 
 jobs:
   governance:
@@ -40,6 +42,9 @@ jobs:
           PUSH_BEFORE_SHA: ${{ github.event.before }}
           PUSH_AFTER_SHA: ${{ github.sha }}
           PUSH_DELETED: ${{ github.event.deleted }}
+          PUSH_REF_NAME: ${{ github.ref_name }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           all_zero_sha="0000000000000000000000000000000000000000"
@@ -47,6 +52,27 @@ jobs:
           if [[ "$PUSH_DELETED" == "true" || "$PUSH_AFTER_SHA" == "$all_zero_sha" ]]; then
             echo "No commits to check for branch deletion push."
             exit 0
+          fi
+
+          if [[ "$EVENT_NAME" == "push" && -n "${GITHUB_REPOSITORY:-}" ]]; then
+            # push 事件不带 PR 正文：取本次推送主线提交所关联 PR 的正文（一次推送可能合入多个 PR）。
+            # 这些 PR 已在自身检查中按正文放行，合并后的检查沿用同一组豁免；查询不可用时只认提交说明里的豁免。
+            if command -v gh >/dev/null 2>&1; then
+              if [[ "$PUSH_BEFORE_SHA" != "$all_zero_sha" ]] &&
+                git rev-parse -q --verify "${PUSH_BEFORE_SHA}^{commit}" >/dev/null; then
+                pushed="$(git rev-list --first-parent --max-count=100 "${PUSH_BEFORE_SHA}..${PUSH_AFTER_SHA}")"
+              else
+                pushed="$PUSH_AFTER_SHA"
+              fi
+              PR_BODY=""
+              while IFS= read -r commit; do
+                [[ -n "$commit" ]] || continue
+                PR_BODY+="$(gh api "repos/$GITHUB_REPOSITORY/commits/$commit/pulls" --jq '.[].body // ""' 2>/dev/null || true)"$'\n'
+              done <<<"$pushed"
+              export PR_BODY
+            else
+              echo "gh is not available; Spec-Exempt in PR bodies is not applied to this push check." >&2
+            fi
           fi
 
           if [[ "$EVENT_NAME" == "pull_request" ]]; then
@@ -61,8 +87,39 @@ jobs:
             fi
             bash scripts/governance/check-commit-attribution.sh --commit "$PUSH_AFTER_SHA"
           elif [[ "$PUSH_BEFORE_SHA" == "$all_zero_sha" ]]; then
-            python3 scripts/governance/check-spec-sync.py --range "${all_zero_sha}..${PUSH_AFTER_SHA}"
-            bash scripts/governance/check-commit-attribution.sh --commit "$PUSH_AFTER_SHA"
+            # 新分支首推：检查相对默认分支新增的全部提交，不只看末尾提交。
+            base=""
+            if [[ -n "${DEFAULT_BRANCH:-}" && "${PUSH_REF_NAME:-}" != "$DEFAULT_BRANCH" ]] &&
+              git rev-parse -q --verify "refs/remotes/origin/$DEFAULT_BRANCH" >/dev/null; then
+              base="$(git merge-base "refs/remotes/origin/$DEFAULT_BRANCH" "$PUSH_AFTER_SHA" || true)"
+            fi
+            if [[ -n "$base" && "$base" == "$PUSH_AFTER_SHA" ]]; then
+              echo "No new commits relative to $DEFAULT_BRANCH."
+            elif [[ -n "$base" ]]; then
+              python3 scripts/governance/check-spec-sync.py --range "${base}..${PUSH_AFTER_SHA}"
+              bash scripts/governance/check-commit-attribution.sh --range "${base}..${PUSH_AFTER_SHA}"
+            else
+              # 默认分支首推或与默认分支无共同祖先：从主线上首个接入治理（树中含 governance.config.json）的提交起，
+              # 按与 PR / 常规 push 相同的范围语义检查；接入前的历史不受本门禁约束，也不要求重写。
+              mainline="$(git rev-list --first-parent --reverse "$PUSH_AFTER_SHA")"
+              adopted="$(printf '%s\n' "$mainline" |
+                awk 'NF { print $1 ":governance.config.json " $1 }' |
+                git cat-file --batch-check='%(rest)' | grep -v ' missing$' | awk 'NR == 1' || true)"
+              if [[ -z "$adopted" ]]; then
+                echo "No governed commits to check."
+              elif git rev-parse -q --verify "${adopted}^" >/dev/null; then
+                python3 scripts/governance/check-spec-sync.py --range "${adopted}^..${PUSH_AFTER_SHA}"
+                bash scripts/governance/check-commit-attribution.sh --range "${adopted}^..${PUSH_AFTER_SHA}"
+              else
+                # 根提交即接入提交（新建项目）：先查根提交本身，再查其后的范围。
+                python3 scripts/governance/check-spec-sync.py --range "${all_zero_sha}..${adopted}"
+                bash scripts/governance/check-commit-attribution.sh --commit "$adopted"
+                if [[ "$adopted" != "$PUSH_AFTER_SHA" ]]; then
+                  python3 scripts/governance/check-spec-sync.py --range "${adopted}..${PUSH_AFTER_SHA}"
+                  bash scripts/governance/check-commit-attribution.sh --range "${adopted}..${PUSH_AFTER_SHA}"
+                fi
+              fi
+            fi
           else
             RANGE="${PUSH_BEFORE_SHA}..${PUSH_AFTER_SHA}"
             python3 scripts/governance/check-spec-sync.py --range "$RANGE"

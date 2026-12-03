@@ -103,8 +103,12 @@ def parse_name_status_z(raw: bytes) -> List[Tuple[str, str]]:
         if code in ("R", "C"):
             if i + 1 >= total:
                 break
+            old_path = norm_rel(tokens[i].decode("utf-8", errors="replace"))
             new_path = norm_rel(tokens[i + 1].decode("utf-8", errors="replace"))
             i += 2
+            # 重命名同时是旧路径的删除：移出源码目录的文件仍按源码改动核对。
+            if code == "R":
+                out.append(("D", old_path))
             out.append((code, new_path))
         elif code:
             if i >= total:
@@ -137,6 +141,42 @@ def get_changes(root: Path, mode: str, range_spec: Optional[str]) -> Tuple[List[
     if proc.returncode != 0:
         raise RuntimeError(proc.stderr.decode("utf-8", errors="replace"))
     return parse_name_status_z(proc.stdout), resolved_base, head_raw
+
+
+def load_config(root: Path, mode: str, base: Optional[str], head: Optional[str]) -> Dict[str, Any]:
+    """门禁配置取自被检查改动之前的 Git 快照，改动不能关闭或放宽自己的门禁。
+
+    staged 取 HEAD（首个提交取索引），range 取基线（新增配置的改动取 head）；
+    快照里都没有时才回退到工作区文件。
+    """
+    candidates: List[str] = ["HEAD", ""] if mode == "staged" else [r for r in (base, head) if r]
+    for rev in candidates:
+        text = read_git_text(root, f"{rev}:./governance.config.json")
+        if text is not None:
+            return json.loads(text)
+    return json.loads((root / "governance.config.json").read_text(encoding="utf-8"))
+
+
+def has_valid_exempt(texts: Sequence[str], allowed: Dict[str, str]) -> bool:
+    return any(m.group(1).strip().lower() in allowed for t in texts for m in EXEMPT_RE.finditer(t))
+
+
+def commit_exempt_files(root: Path, base: Optional[str], head: str, allowed: Dict[str, str]) -> Set[str]:
+    """返回只被带有效豁免的提交改动过的文件；任一未豁免提交改过的文件不算豁免。"""
+    if base:
+        proc = run_git(root, ["rev-list", "--reverse", "--no-merges", f"{base}..{head}"])
+        commits = proc.stdout.split() if proc.returncode == 0 else []
+    else:
+        commits = [head]
+    exempt: Set[str] = set()
+    plain: Set[str] = set()
+    for commit in commits:
+        msg = run_git(root, ["log", "-1", "--format=%B", commit])
+        text = strip_commit_comments(msg.stdout) if msg.returncode == 0 else ""
+        changed = run_git(root, ["diff-tree", "--no-commit-id", "--root", "-r", "-z", "--name-only", commit], binary=True)
+        paths = {norm_rel(p.decode("utf-8", errors="replace")) for p in changed.stdout.split(b"\x00") if p} if changed.returncode == 0 else set()
+        (exempt if has_valid_exempt([text], allowed) else plain).update(paths)
+    return exempt - plain
 
 
 def strip_commit_comments(text: str) -> str:
@@ -182,16 +222,15 @@ def main(argv: List[str]) -> int:
     args = parser.parse_args(argv)
 
     root = (args.root or Path.cwd()).resolve()
-    cfg = json.loads((root / "governance.config.json").read_text(encoding="utf-8"))
-    spec_cfg = cfg.get("specSync") if isinstance(cfg.get("specSync"), dict) else {}
-    if not spec_cfg.get("enabled", True):
-        return 0
-
     mode = "staged" if args.staged else "range"
     if mode == "staged" and run_git(root, ["rev-parse", "-q", "--verify", "MERGE_HEAD"]).returncode == 0:
         return 0
 
     entries, resolved_base, resolved_head = get_changes(root, mode, args.range)
+    cfg = load_config(root, mode, resolved_base, resolved_head)
+    spec_cfg = cfg.get("specSync") if isinstance(cfg.get("specSync"), dict) else {}
+    if not spec_cfg.get("enabled", True):
+        return 0
     if not entries:
         return 0
 
@@ -207,15 +246,16 @@ def main(argv: List[str]) -> int:
     app_todos = {norm_rel(str(a["root"])): [str(r) for r in a.get("todoRoots", [f"{a['root']}/docs/todos", f"{a['root']}/plans"])] for a in apps}
     docs_roots = ["docs"] + [f"{norm_rel(str(a['root']))}/docs" for a in apps]
 
-    spec_scopes: Set[str] = set()
+    spec_changed: Set[str] = set()
+    spec_deleted: Set[str] = set()
     todo_files: List[str] = []
-    src_by_scope: Dict[str, List[str]] = {}
+    src_by_scope: Dict[str, List[Tuple[str, str]]] = {}
 
     for code, rel in entries:
         scope = resolve_scope(rel, apps)
         if (scope == "__root__" and under_any(rel, root_specs)) or (scope != "__root__" and under_any(rel, app_specs.get(scope, []))):
             if Path(rel).name not in ("_template.md", "README.md"):
-                spec_scopes.add(scope)
+                (spec_deleted if code == "D" else spec_changed).add(scope)
             continue
         if (scope == "__root__" and under_any(rel, root_todos)) or (scope != "__root__" and under_any(rel, app_todos.get(scope, []))):
             if Path(rel).name not in ("_template.md", "README.md") and code != "D":
@@ -224,40 +264,46 @@ def main(argv: List[str]) -> int:
         if under_any(rel, docs_roots) or matches_any(rel, NON_SOURCE_META_GLOBS):
             continue
         if under_any(rel, source_roots) and not matches_any(rel, ignore_globs):
-            src_by_scope.setdefault(scope, []).append(rel)
+            src_by_scope.setdefault(scope, []).append((code, rel))
+
+    def spec_covers(sc: str, changes: List[Tuple[str, str]]) -> bool:
+        if "__root__" in spec_changed or (sc != "__root__" and sc in spec_changed):
+            return True
+        # 删除 Spec 只在该范围的源码改动也全是删除时算覆盖（随功能整块移除）。
+        deleted = "__root__" in spec_deleted or (sc != "__root__" and sc in spec_deleted)
+        return deleted and all(code == "D" for code, _ in changes)
 
     errors: List[str] = []
     uncovered = {
-        sc: files for sc, files in sorted(src_by_scope.items())
-        if not (("__root__" in spec_scopes) or (sc != "__root__" and sc in spec_scopes))
+        sc: [rel for _, rel in changes] for sc, changes in sorted(src_by_scope.items())
+        if not spec_covers(sc, changes)
     }
 
     if uncovered:
+        # 显式消息、PR 正文与 SPEC_EXEMPT 覆盖整个检查范围；提交说明里的豁免只覆盖该提交自己的改动。
         texts: List[str] = []
         if args.message and args.message.is_file():
             texts.append(strip_commit_comments(args.message.read_text(encoding="utf-8", errors="replace")))
-        if mode == "range" and resolved_head:
-            rev = f"{resolved_base}..{resolved_head}" if resolved_base else resolved_head
-            log = run_git(root, ["log", "--format=%B", rev])
-            if log.returncode == 0 and log.stdout:
-                texts.append(strip_commit_comments(log.stdout))
         if os.environ.get("PR_BODY"):
             texts.append(re.sub(r"<!--.*?-->", "", os.environ["PR_BODY"], flags=re.DOTALL))
         if os.environ.get("SPEC_EXEMPT"):
             texts.append(os.environ["SPEC_EXEMPT"])
 
-        exempt = next(
-            (m for t in texts for m in EXEMPT_RE.finditer(t) if m.group(1).strip().lower() in allowed_exempt),
-            None,
-        )
-        if exempt is None:
+        if has_valid_exempt(texts, allowed_exempt):
+            uncovered = {}
+        elif mode == "range" and resolved_head:
+            exempted = commit_exempt_files(root, resolved_base, resolved_head, allowed_exempt)
+            uncovered = {sc: kept for sc, files in uncovered.items() if (kept := [f for f in files if f not in exempted])}
+
+        if uncovered:
             allowed_str = "|".join(allowed_exempt.values())
             for sc, files in uncovered.items():
                 label = "项目源码" if sc == "__root__" else f"端 `{sc}` 源码"
                 hint = ", ".join(root_specs) if sc == "__root__" else f"{', '.join(root_specs)} 或 {', '.join(app_specs[sc])}"
                 errors.append(
                     f"改动了{label}（{', '.join(files[:4])}），但未同步 Spec（{hint}）。"
-                    f"请更新 Spec，或声明 `Spec-Exempt: <{allowed_str}> | reason=<一句话原因>`。"
+                    f"请更新 Spec，或声明 `Spec-Exempt: <{allowed_str}> | reason=<一句话原因>`"
+                    f"（提交说明里的豁免只覆盖该提交自己的改动，整个 PR 的豁免写在 PR 正文）。"
                 )
 
     for rel in todo_files:
