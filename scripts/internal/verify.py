@@ -986,12 +986,13 @@ def open_db(state_dir: Path) -> sqlite3.Connection:
     state_dir.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(str(db_file_path(state_dir)), timeout=30.0, isolation_level=None)
     conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode=WAL;")
     conn.execute("PRAGMA synchronous=NORMAL;")
     conn.execute("PRAGMA busy_timeout=30000;")
     conn.execute("PRAGMA foreign_keys=ON;")
+    # 多个进程同时首次建库：另一连接持有写事务时，切换 WAL 会直接返回 locked（不走 busy 等待），与建表一并退避重试。
     for attempt in range(8):
         try:
+            conn.execute("PRAGMA journal_mode=WAL;")
             conn.executescript(SCHEMA_SQL)
             break
         except sqlite3.OperationalError as exc:

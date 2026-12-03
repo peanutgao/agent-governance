@@ -9,6 +9,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -1875,6 +1876,24 @@ elif action == "logs":
         out, err = proc.communicate(timeout=30)
         self.assertEqual(proc.returncode, 0, err)
         self.assertEqual(json.loads(out)["state"], "passed")
+
+    def test_23_open_db_waits_for_concurrent_schema_writer(self) -> None:
+        state_dir = self.sandbox / "state-open-race"
+        state_dir.mkdir()
+        holder = sqlite3.connect(str(verify_mod.db_file_path(state_dir)), isolation_level=None, check_same_thread=False)
+        holder.execute("CREATE TABLE IF NOT EXISTS warmup(x)")
+        # Another process is mid-way through creating the schema: switching to WAL fails at once, without busy waiting.
+        holder.execute("BEGIN IMMEDIATE")
+        timer = threading.Timer(0.3, lambda: (holder.execute("COMMIT"), holder.close()))
+        timer.start()
+        try:
+            conn = verify_mod.open_db(state_dir)
+        finally:
+            timer.join()
+        try:
+            self.assertEqual(conn.execute("PRAGMA journal_mode").fetchone()[0], "wal")
+        finally:
+            conn.close()
 
     def test_21_waiter_does_not_redispatch_after_failed_ci_dispatch(self) -> None:
         repo = init_git_repo(self.sandbox / "repo-ci-fail-race")
