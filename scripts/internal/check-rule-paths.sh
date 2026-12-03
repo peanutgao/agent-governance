@@ -25,9 +25,12 @@ REPO_RULE_FILES=(
   skills/README.md
   skills/local/ai-change-flow/SKILL.md
   skills/local/ai-change-flow/references/full-flow.md
-  skills/local/new-project-bootstrap/SKILL.md
-  skills/local/new-project-bootstrap/references/stages.md
-  skills/local/new-project-bootstrap/references/existing-repo-onboarding.md
+  skills/local/ys-project-governance/SKILL.md
+  skills/local/ys-project-governance/references/new-project-stages.md
+  skills/local/ys-project-governance/references/existing-repo-onboarding.md
+  skills/local/ys-project-governance/references/project-layouts.md
+  skills/local/ys-project-governance/references/legacy-project-cleanup.md
+  skills/local/ys-project-governance/references/cross-repo-handoff.md
 )
 
 # 检查本机已分发路径（--installed 模式）的规则源。
@@ -38,7 +41,7 @@ INSTALLED_RULE_FILES=(
   onboarding.md
   skills/README.md
   skills/local/ai-change-flow/SKILL.md
-  skills/local/new-project-bootstrap/SKILL.md
+  skills/local/ys-project-governance/SKILL.md
 )
 
 # --installed 模式下的豁免路径（非本仓受管副本、历史退役说明或按需创建的状态目录）。

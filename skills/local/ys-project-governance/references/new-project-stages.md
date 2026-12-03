@@ -1,6 +1,13 @@
 # 新建项目 6 阶段详细门禁与基建分流清单
 
-按当前所处阶段查阅对应章节，避免整篇塞入无关上下文。
+从零建项或重建项目骨架时，按 Stage 0–5 顺序推进。完成当前阶段的验收后进入下一阶段；Stage 0–4 全部通过后进入常规业务开发。存量项目接入见 [`existing-repo-onboarding.md`](existing-repo-onboarding.md)。
+
+1. **Stage 0** 确认首期目标、非目标、运行形态和数据边界。
+2. **Stage 1** 落项目骨架、规则入口、真实命令与治理门禁。
+3. **Stage 2** 确认选型，记录 ADR、Spec 与 Todo，通过独立方案复核。
+4. **Stage 3** 实现首期所需的基建、封装和原生 Linter。
+5. **Stage 4** 从干净环境实际运行一条最小端到端链路。
+6. **Stage 5** 交接已确认的选型、封装目录与首期 Todo，进入常规迭代。
 
 ## Stage 0：项目画像、目标与 Non-Goals
 
@@ -21,7 +28,7 @@
 
 ## Stage 1：仓库宪法与轻量治理落盘
 
-1. 在 `agent-governance` 仓库根目录执行建项脚手架：
+1. 在 `agent-governance` 仓库根目录执行建项脚手架。用 `--dry-run` 预览生成范围后再按授权落盘：
    ```bash
    # 单端项目
    bash scripts/gov project init --target <project> --project-name <name>
@@ -40,6 +47,7 @@
 3. 补全 `<project>/docs/overview.md`、`<project>/AGENTS.md`（及各端 `<app>/AGENTS.md`）中的真实构建/测试/原生 Lint 命令，并把 `<project>/.github/CODEOWNERS` 中的 `@team-leads` 替换为真实负责人。
 4. 按 [`existing-repo-onboarding.md`](existing-repo-onboarding.md) §2（`I-01～I-05`）对团队在用的 AI 工具做 1 分钟规则加载实测，确认无祖先 `CLAUDE.md` 或 `AGENTS.override.md` 遮蔽。
 5. 后续公共基线升级继续使用 `bash scripts/gov project sync --root <workspace>` 同步 `<project>/AI-GOVERNANCE.md`。
+6. 将适用的验证设为远端必过检查，核对实际启用状态及运行结果。
 
 ## Stage 2：成熟开源选型、轻量 ADR、首版 Spec & Todo
 
@@ -69,9 +77,9 @@
 
 ## Stage 4：Walking Skeleton 端到端贯通验收
 
-进入正式业务功能开发前，先跑通 1 条极薄的端到端链路：
-- **带 UI 项目**：1 个最小页面/路由，完全通过 Semantic Token 与二次封装组件渲染，走通构建与单测；
-- **服务端项目**：1 个最小健康检查接口，走通路由 → Service → 统一错误与日志封装 → 单测与构建；
+进入正式业务功能开发前，从干净环境按项目正常入口跑通 1 条最小端到端链路：
+- **带 UI 项目**：构建并启动应用，从真实入口访问 1 个最小页面或路由，验证 Semantic Token 与二次封装组件渲染。
+- **服务端 / CLI / SDK**：启动服务并实际调用最小接口，或运行命令、示例消费方，核对返回值或结果。按实际架构覆盖入口、核心逻辑及错误或日志封装。
 - **全绿验收信号**：构建、单测、原生 Linter（含死代码/重复代码检查）、`check-spec-sync.py` 与 `commit-msg` 钩子全部真实通过。
 
 ## Stage 5：放行进入常规业务开发与定期清理闭环

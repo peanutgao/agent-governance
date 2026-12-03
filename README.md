@@ -14,7 +14,7 @@ onboarding.md                          # 多设备初始化和更新
 docs/guides/                           # 跨项目 AI 上下文工程建设方案与存量接入参考指南
 templates/project/AI-GOVERNANCE.md     # 项目仓库携带的公共治理快照模板
 templates/project/kit/                 # 语言无关的轻量自包含项目治理脚手架模板
-skills/                                # 全局 Skills 清单与仓内本机版本（含 ai-change-flow、new-project-bootstrap）
+skills/                                # 全局 Skills 清单与仓内本机版本
 scripts/gov                            # 统一 CLI 入口（install / distribute / skills / check / project / verify / test）
 scripts/bootstrap.sh                   # macOS / Linux 新设备远程一键部署入口
 scripts/bootstrap.ps1                  # Windows 原生 PowerShell 新设备远程一键部署入口
@@ -126,6 +126,7 @@ L2 变更、非显然 Bug、需求变更门禁和独立方案复核的完整流�
 |---|---|
 | L2 变更、根因不明的 Bug、需求变更 | `ai-change-flow` Skill |
 | 不清楚应该实现什么 | `grilling` Skill |
+| 从零建项或重建项目骨架；明确要求设备或存量接入、老项目整理、跨仓治理 | [`ys-project-governance` Skill](skills/local/ys-project-governance/SKILL.md) |
 | L0 / 普通 L1 | 只读 `global/AGENTS.md` |
 
 ### 规则长度与路径门禁
@@ -157,7 +158,7 @@ bash <project>/scripts/governance/install-hooks.sh
 ```
 
 - **高信号极简落盘**：只放全工具通用的 `<project>/AGENTS.md`（+ `<project>/CLAUDE.md` 与 `<project>/.github/copilot-instructions.md` 薄指针）、`<project>/AI-GOVERNANCE.md`、`<project>/governance.verify.json`（验证分层与异步重构建 profile 配置）、`<project>/docs/` 精简骨架（`overview.md`、`contracts/`、`architecture/tech-stack.md`、`specs/`、`todos/`、`adr/`）、`<project>/.github/CODEOWNERS`（保护治理门禁与依赖清单）、`<project>/.github/PULL_REQUEST_TEMPLATE.md`、`<project>/.github/workflows/ai-governance.yml`，以及轻量门禁与验证脚本（`check-spec-sync.py`、本仓同源的 `check-commit-attribution.sh` 与自包含 `verify.sh` / `verify.py`）。
-- **零自研语言解析器**：Design Token 防硬编码、组件二次封装防绕过由各端成熟原生 Linter（ESLint / Stylelint / Checkstyle / SwiftLint / Detekt 等）承接；`<project>/AI-GOVERNANCE.md` 后续升级统一继续使用下方的 `bash scripts/gov project sync`。从零新建项目可配合本地 Skill `new-project-bootstrap`（位于 `skills/local/new-project-bootstrap/SKILL.md`）按 6 阶段门禁起盘。
+- **零自研语言解析器**：Design Token 防硬编码、组件二次封装防绕过由各端成熟原生 Linter（ESLint / Stylelint / Checkstyle / SwiftLint / Detekt 等）承接；`<project>/AI-GOVERNANCE.md` 后续升级统一继续使用下方的 `bash scripts/gov project sync`。从零建项按 `ys-project-governance` 的[六阶段建项流程](skills/local/ys-project-governance/references/new-project-stages.md)执行。
 
 ### 同步单文件公共治理快照（既有项目向后兼容）
 

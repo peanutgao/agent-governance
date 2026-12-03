@@ -49,7 +49,9 @@ bash scripts/gov skills sync --adopt-all
 
 以 [manifest.json](manifest.json) 为清单。自改版在 `local/` 下保留上游许可证。升级原版时选择上游 Git 提交，用纯 Python 从锁定 commit 归档提取目录（自动排除 `metadata.json`、`.git`、`__pycache__`、`__pypackages__`），核对 `SKILL.md`、附带资料并用 `scripts/internal/skills.py` 的 `skill_key` 计算新摘要。
 
-`bash scripts/gov install` 默认以 `skills sync --adopt-all` 同步 [清单](manifest.json) 中的全部 Skills（自动覆盖同名旧副本并保留事务快照），具体名称和来源见清单。`code-review`、`grilling`、`evaluate-business-value`、`superpowers`、`ai-change-flow`、`new-project-bootstrap`、`continuity-transitions` 使用仓内的本机版本。
+`bash scripts/gov install` 默认以 `skills sync --adopt-all` 同步 [清单](manifest.json) 中的全部 Skills（自动覆盖同名旧副本并保留事务快照），具体名称和来源见清单。新增仓内原创 Skill 优先使用 `ys-` 前缀。已发布的原创名称可在需要时单独迁移；上游和改编版本沿用其名称，来源查清单和 Git 历史。
+
+新建项目、存量接入、老项目整理、新设备和跨仓治理统一走 [`ys-project-governance`](local/ys-project-governance/SKILL.md)。手动调用原 `new-project-bootstrap` 的场景改用 `ys-project-governance`。已受管旧副本在同步后可能显示为 `retained`，继续存在于设备上。清理前先用 `bash scripts/gov skills plan` 核对受影响项；`prune` 作用于所有退役的受管副本，会保留外部修改过的内容。未受管的同名副本需按设备另行核对。
 
 GitHub 源的 `path` 为 `.` 时，从仓库根目录读取 Skill。根目录源可用 `upstreamName` 声明上游名称，安装时使用清单中的名称，摘要以调整名称后的目录为准。Windows 摘要按文件内容校验，源包含 Unix 可执行位时用 `windowsDigest` 记录对应的 Windows 摘要。
 

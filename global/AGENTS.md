@@ -32,7 +32,7 @@
 
 - **动手前三行**（跨文件 L1 与 L2；L0 与明显单文件 L1 直接动手）：`1. 判定（级别+理由）`、`2. 范围（文件清单，范围变化先改此行）`、`3. 停（验证命令与期望输出）`。
 - **开工**：读项目入口（`AGENTS.md` / `CLAUDE.md`），判断任务类型（新需求 / 需求变更 / 实现 Bug / 非行为修改）；简单 Bug 只读直接相关实现、局部调用链与复现，有歧义或跨模块再扩展。
-- **新项目与大重构**：从零建项走 `new-project-bootstrap`；跨模块重构在澄清后先落 Spec（`docs/specs/<Module>/`）与 Todo（`docs/todos/`），既有仓沿用 `specs/` + `plans/`。
+- **新项目与大重构**：从零建项走 `ys-project-governance` 的新建项目流程；跨模块重构在澄清后先落 Spec（`docs/specs/<Module>/`）与 Todo（`docs/todos/`），既有仓沿用 `specs/` + `plans/`。
 
 ## 4. 澄清（grilling）
 
@@ -90,5 +90,5 @@ Skill 是流程工具：命中情形时加载；环境缺少时执行等价最�
 | --- | --- |
 | L2、非显然或跨模块 Bug、需求变更、独立复核细则、V2–V3 与验证锁细则 | `ai-change-flow` |
 | 需求或方案澄清、拷问 | `grilling` |
-| 从零建项或重建架构骨架 | `new-project-bootstrap` |
+| 从零建项、重建项目骨架；明确要求设备或存量接入、老项目整理、跨仓治理 | `ys-project-governance` |
 | 多方案设计与复杂任务拆解（可选） | `superpowers` |

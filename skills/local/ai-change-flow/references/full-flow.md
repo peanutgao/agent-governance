@@ -97,7 +97,7 @@
 
 1. **理解**：读取 `AGENTS.md`、相关架构/设计、Spec、Contract、代码与测试，确定现有系统状态。
 2. **澄清**：下列内容存在未决、矛盾或多种合理解释时，按 §5 澄清：业务规则、权限、状态机、支付/金融、数据一致性、跨模块行为、幂等、并发、边界条件、失败行为、迁移、兼容性、API / Event Contract。理解完整后再实施。
-3. **新项目与大重构的前期规划**（普通 L1/L2 与简单 Bug 跳过）：从零建项优先走 `new-project-bootstrap`。跨模块重构或实质改写架构时：
+3. **新项目与大重构的前期规划**（普通 L1/L2 与简单 Bug 跳过）：从零建项优先走 `ys-project-governance` 的新建项目流程。跨模块重构或实质改写架构时：
    - 澄清确认的需求写入 `docs/specs/<Module>/` 并同步 `docs/specs/README.md` 索引（既有仓沿用 `specs/<Module>/`），未确认内容不进 Spec；
    - 设计与拆解可用 `superpowers` 的 brainstorming → design → planning，产出可验收的 Todo，放在 `docs/todos/`（既有仓沿用 `plans/`）；
    - 本阶段不替代 §11 的独立方案复核，两者按各自条件判断。

@@ -91,7 +91,9 @@ class SkillsTest(unittest.TestCase):
         names = {skill.name for skill in loaded}
         self.assertIn("grilling", names)
         self.assertIn("ai-change-flow", names)
-        self.assertIn("new-project-bootstrap", names)
+        self.assertIn("ys-project-governance", names)
+        self.assertNotIn("new-project-bootstrap", names)
+        self.assertNotIn("project-governance", names)
         self.assertIn("superpowers", names)
         self.assertNotIn("grill-me", names)
         self.assertNotIn("karpathy-guidelines", names)

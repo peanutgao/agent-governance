@@ -4,7 +4,7 @@
 > **日期**：2026-11-24  
 > **适用范围**：前端、后端、移动端、全栈、Monorepo、多仓库及企业级项目（覆盖存量改造与新建项目起盘）  
 > **目标 Agent**：Codex、Claude Code、OpenCode、Cursor、GitHub Copilot、Antigravity、WorkBuddy、ZCode 等具备代码检索能力的 Agent  
-> **状态**：架构设计参考指南（新建项目可直接经本仓 [`scripts/gov`](../../scripts/gov)（`project init`）与 [`new-project-bootstrap`](../../skills/local/new-project-bootstrap/SKILL.md) Skill 落地；存量仓库先走 P0 只读盘点再增量接入）
+> **状态**：架构设计参考指南（新建项目可直接经本仓 [`scripts/gov`](../../scripts/gov)（`project init`）与 [`ys-project-governance`](../../skills/local/ys-project-governance/SKILL.md) 的新建项目流程落地；存量仓库先走 P0 只读盘点再增量接入）
 
 ## 1. 建设背景与目标
 
@@ -218,7 +218,7 @@ project/
 
 ### 8.4 新建项目起盘与防偏移机械门禁（Greenfield Harness）
 
-单靠 Markdown 指令无法在长会话中 100% 防止 AI 偏移规范、绕过二次封装组件或忘记更新 Spec。新建项目（单端或多端 Monorepo）应把规则与确定性门禁在起盘阶段一次落好（详见 [`new-project-bootstrap`](../../skills/local/new-project-bootstrap/SKILL.md) Skill）：
+单靠 Markdown 指令无法在长会话中 100% 防止 AI 偏移规范、绕过二次封装组件或忘记更新 Spec。新建项目（单端或多端 Monorepo）应把规则与确定性门禁在起盘阶段一次落好（详见[六阶段建项流程](../../skills/local/ys-project-governance/references/new-project-stages.md)）：
 
 1. **6 阶段起盘顺序**：需求与 Non-Goals 澄清（`grilling`）→ 规范目录与轻量自包含治理落盘（`bash scripts/gov project init`）→ 成熟开源选型/ADR/首版 Spec & Todo 与独立方案复核 → **最小基建与二次封装先行**（UI 端先建 Primitive/Semantic Design Token 与核心组件二次封装；全端先建网络/日志/错误/存储三方库薄封装，并把目录地图写入 `docs/architecture/tech-stack.md`）→ **Walking Skeleton**（跑通 1 条最小端到端烟测链路 + 构建/单测/原生 Lint/治理门禁全绿）→ 放行业务功能开发。
 2. **三类低维护成本硬门禁**：
@@ -336,5 +336,5 @@ AOCI 代表可供评估的长期项目认知路线，但不是基础必选项。
 
 **配套文件与本仓落地入口**：
 - 详细实施方案（含存量 P0 盘点、多工具加载验收、检索停止条件与跨仓发布序列）：[AI Agent 多项目上下文工程实施方案](./AI_Agent_多项目上下文工程实施方案.md)
-- 新项目 6 阶段建项与存量接入 Skill：[`skills/local/new-project-bootstrap/SKILL.md`](../../skills/local/new-project-bootstrap/SKILL.md)
+- 六阶段建项与存量接入见 [`ys-project-governance`](../../skills/local/ys-project-governance/SKILL.md)。
 - 统一治理 CLI 入口（含轻量建项 `project init` 与公共快照同步 `project sync`）：[`scripts/gov`](../../scripts/gov)
