@@ -4,7 +4,7 @@
 >
 > 可按需使用当前环境可用的需求澄清、诊断、设计、计划和实现 Skill。这类工程流程 Skill 是可选的流程工具，不是所有任务的固定前置步骤。
 >
-> 需求澄清能力在本 Prompt 中统一称 `grilling`；`grill-me` / `grilling-me` / `ask-grill` 均指同一能力。交互统一遵守「一次只问一个问题」：提问前附带当前情景、已知信息、影响和 AI 建议；等待用户回答；下一问题必须参考并核验上一回答。若 Skill 默认一次列出多个问题，以本规则为准。
+> 需求澄清能力在本 Prompt 中统一称 `grilling`。交互遵守「一次只问最关键的 1 个问题」：用 1–2 句交代事实、给出带推荐项的选项；等待用户回答并结合代码/Spec 核验后再推进。
 >
 > 本 Prompt 的最高原则：**Skill 是流程工具，Spec 才是业务真相。**
 
@@ -105,12 +105,11 @@ I. Non-behavioral Change
 | 级别 | 判定 | 流程 |
 | --- | --- | --- |
 | L0 文案/样式/注释/文档 | 只改用户可见文字、类名、注释、说明；不改逻辑、接口、数据、构建配置 | 直接改并同步文案真源；项目适用的静态检查；跳过 §12、§12.1、§15、§18、§19、§22；不建决策条目 |
-| L1 局部实现 | 单模块行为修正；不改公共接口、数据模型、权限、持久化、编译边界 | §5 快速路径或直接实现；一次针对性验证 + §19.1 局部复核 |
-| L2 契约/架构 | 改接口、数据模型、权限、持久化、分发、安全边界，或跨模块重构 | 完整流程 |
+| L1 局部实现 | 单模块行为修正；不改公共接口、数据模型、权限、持久化、编译边界 | §5 快速路径或直接实现 + 一次针对性验证 |
+| L2 契约/架构 | 改公共接口、数据模型、权限、持久化、安全边界，或跨模块重构 | 完整流程（按需裁剪，不机械走完每步） |
 
-- 等级决定默认流程，项目明确要求的验证和按影响触发的独立复核分别判断；单窗口无外部副作用的本地单测/lint/构建默认直接执行，安全与不可逆授权底线优先。
-- 仍不确定时严格只问 1 个剪枝收益最高的问题；禁止两个分支都做。
-- 跨文件 L1 与 L2 改动在动手前写下判定、范围与停止条件三行（范围变化先改这三行）；L0 与明显单文件 L1 豁免。
+- 等级决定默认流程，项目明确要求的验证和高风险前置复核分别判断；单窗口无外部副作用的本地单测/lint/构建默认直接执行，安全与不可逆授权底线优先。
+- 仍不确定时只问 1 个剪枝收益最高的问题；禁止两个分支同时实现。
 
 ## 3.1 UNCERTAINTY GATE AND SKILL ROUTING
 
@@ -157,57 +156,19 @@ Skill 路由：
 
 ### Grilling interaction
 
-需求澄清严格遵守「一次只问 1 个问题，下一问基于上一问核验后动态剪枝」，并按以下规则提速：
-- **剪枝优先**：从能砍掉最多下游子树的根节点问起（范围/Non-Goals → 核心路线 → 契约 → 细节）；
-- **可逆默认值不占轮次**：命名、默认超时/分页、常规文案等低风险易逆转默认值不逐轮提问，AI 直接采用最佳实践并在最终摘要列出「已采用默认项」；
-- **极简直选 + 剩余分支预告**：每项限 1 句，选项带字母且首项标 `A（推荐）`，末尾一行预告后续可能分支名（不要求回答），允许用户一句「A，其余按建议直接做」快通。
+需求澄清遵守「一次只问最关键的 1 个问题，下一问基于核验结果动态剪枝」：
+- **先查事实再提问**：能从代码、Spec、Contract 或本机环境查证的事实自己查，不问用户。
+- **剪枝优先**：从砍掉最多下游分支的根节点问起（范围/Non-Goals → 核心路线 → 契约 → 细节）。
+- **可逆默认值不占轮次**：命名、默认超时/分页、常规文案等低风险可逆项直接选最佳实践，收尾一行说明即可。
+- **自然简洁**：1–2 句交代背景与影响，给带字母选项并将推荐项放第一位，末尾可预告剩余分支支持用户快通（如「选 A，其余按建议做」），不强套固定标签表格。
 
-```text
-情景：一句话交代当前事实与待决分支。
-影响：一句话说明对范围、契约或返工的影响。
-建议：A（推荐）... / B ...（一句话理由；建议不是决定）。
-问题：选择 A 还是 B？（后续可能分支：<名称1>、<名称2>，视本问结果决定）
-```
-
-每轮只问一个问题，并等待用户回答。下一轮必须基于上一个回答继续，但用户回答只是待核验输入，不自动成为事实或业务真相。AI 必须先与项目 Spec、Contract、代码可验证事实、复现结果和逻辑核对，再引用其中没有冲突的内容或指出冲突；只追问尚未闭合的决定。不得为了顺着用户而接受错误前提，不得重复已确认的问题，也不得一次性抛出多个必答问题。直到高影响分支闭合（或用户明确快通剩余可逆默认项）后，才允许实现。
-
-提问前先由 AI 通过并发只读检索查清可以通过代码、项目文档、复现和工具确认的事实；只把必须由用户决定的业务目标、取舍或范围问题交给用户。
-
-`grilling` 只负责发现假设、暴露缺口和推动决策，不负责把自己的建议变成业务真相。用户确认后，行为变化写入适合的项目 Spec、Design、Plan 或任务记录；简单局部任务不为了记录而新建文档。
+`grilling` 只负责暴露缺口和推动决策，不把建议自动当成业务真相。用户确认后，行为变化同步到项目 Spec；简单局部任务不为此新建文档。
 
 ### Independent evidence check and respectful challenge
 
-用户回答进入下一轮前必须经过独立核验。需求已经澄清后，用户再提出替代方案，也要重新核对方案改变的前提、调用方和影响：
-
-```text
-用户回答
-   ↓
-与 Spec / Contract / 代码 / 复现 / 逻辑核对
-   ↓
-无冲突 → 作为当前决策输入继续
-有冲突 → 明确冲突、依据、影响和 AI 建议
-   ↓
-只提出一个需要用户确认的问题
-```
-
-冲突时使用以下格式：
-
-```text
-情景：你刚才的回答是「...」，当前正在决定「...」。
-核对：Spec / 代码 / 复现结果显示「...」。
-冲突：这与「...」不一致，可能导致「...」影响。
-建议：我建议「...」，理由是「...」。
-问题：是否确认采用「...」？
-```
-
-必须区分两类回答：
-
-- 可通过事实核对的技术、代码、Spec、Contract 或复现判断如果错误，AI 必须直接指出并给出依据，不得附和。
-- 用户明确表达的业务偏好或取舍不是“事实错误”。AI 应说明影响和替代方案；用户在了解后仍确认的，才作为新的批准决定处理。若它改变已批准行为，必须进入 Requirement Change Gate。
-
-AI 可以尊重用户的最终业务决定，但不能把用户的错误事实判断包装成正确事实，也不能因为用户已经回答过就停止核验。
-
-事实核验由当前会话查证据。方案命中 §12.1 时，另由独立 reviewer 核对方案与项目的匹配性。两项都适用时都要取得证据。
+用户回答若与 Spec、Contract、代码事实或复现结果冲突，先直接指出冲突点、依据与影响，再请用户确认：
+- **可核验的事实错误**：必须拿证据纠正，不为了顺着用户接受错误前提。
+- **明确的业务取舍**：用户了解影响后仍确认改变已批准行为的，按 §10 Requirement Change Gate 同步 Spec 后实施。
 
 Skill 是流程工具，不是硬依赖。当前环境没有对应 Skill 时，不得伪造调用；执行等价的最小澄清、诊断、设计或计划流程。明确且局部的任务不因 Skill 不可用而阻塞，关键业务决定未确认时则不能继续猜测实现。
 
@@ -289,15 +250,11 @@ Bug 明显且局部、Expected / Actual、边界和根因明确，未涉及公�
 ```text
 确认现象、预期和直接根因
         ↓
-理解受影响的局部调用链、状态/数据流和相邻分支
+理清受影响的局部调用链、生命周期、刷新与埋点边界
         ↓
-证明修复点对应根因，而不是只遮住症状
+在根因边界做最简修复（不遮盖症状、不叠多余防御）
         ↓
-直接进行最小实现修改
-        ↓
-执行一次最直接的针对性验证
-        ↓
-执行一次局部系统性对抗性复核
+执行最直接的针对性验证 + 简短 diff 自查
         ↓
 完成
 ```
@@ -308,10 +265,8 @@ Bug 明显且局部、Expected / Actual、边界和根因明确，未涉及公�
 - 回归测试只有在存在合适测试接缝，或 Bug 非显然、反复出现或高风险时才新增/更新。
 - 未改变编译边界时，不默认完整构建、启动项目或运行端到端流程。
 - 不因为触发了“Bug”这个任务分类，就自动进入完整调试、Impact Analysis、Plan 或全量验证。
-- 快速路径完成后不进入 §12 Impact Analysis、§15 Plan、§18 Document Drift Check、§19 Reconciliation 或完整 §22 Execution Summary；只报告根因、改动、选定验证和剩余风险。
-- “局部”只限制检查范围，不降低根因要求；至少检查受影响调用链、状态/数据流、相邻条件和一个最可能的反例。
-- 对抗性复核与针对性验证是两个动作：前者主动寻找修复失效的证据，后者执行命令、测试或复现来取得证据。
-- 如果 Expected、边界、失败行为或正确性来源不明确，不得进入快速路径；先按 §3.1 进行 grilling。
+- 快速路径完成后不进入 §12 Impact Analysis、§15 Plan、§18 Document Drift Check、§19 Reconciliation 或完整 §22 总结；简短报告根因、改动、验证与剩余风险即可。
+- 如果 Expected、边界、失败行为或正确性来源不明确，先按 §3.1 澄清。
 - 如果正确行为明确但技术根因复杂或非显然，按需进入深度诊断；不要用 grilling 代替技术诊断。
 
 非显然、间歇性、跨模块或高风险 Bug 才进入下面的完整流程；完整调试 skill 也只适用于这一类问题。
@@ -383,7 +338,7 @@ or when the bug is non-obvious, recurrent, or high-risk
         ↓
 Run the smallest targeted verification that is sufficient for this change
         ↓
-Perform systematic adversarial review of the affected paths
+Self-check diff for simplicity, root-cause accuracy, and real regressions
 ```
 
 没有合适测试接缝时，保留复现证据并执行针对性验证；不得以新增回归测试作为简单 Bug 的修改前置条件或完成阻塞。
@@ -634,27 +589,21 @@ Not affected:
 
 ## 12.1 INDEPENDENT PROPOSAL REVIEW
 
-按方案影响分级判断是否需要**编码前阻塞复核**。下列**高返工/不可逆**条件任一成立，须在改动实现前获得独立结论：
+仅当改动命中下列**高返工/不可逆**条件之一时，才在实现前做独立方案复核：
 
 - 首次确定一个新项目的根基础架构（长期约束开发的模块归属、依赖方向或关键技术选型）。
-- 实质性改变安全或信任边界、权限、持久化模型、数据迁移或跨仓库公共 API / Event / Data Contract。
-- 项目规则明确要求前置复核。Bug 也按实际影响判定，项目对非显然 Bug 的额外要求照常执行。
+- 实质性改变安全或信任边界、权限、真实资金/交易逻辑、持久化模型、数据迁移或跨仓库公共 API / Event / Data Contract。
+- 项目规则明确要求前置复核。
 
-其余 L2 变更（如普通跨模块重构、内部组件替换）可先实现，完成后执行**单轮独立对抗性 diff 复核**（或在编码期间并行起只读 reviewer 查边界），不因编码前串行等待拖慢节奏。未触发前置复核的普通功能沿已有边界实施；符合条件的简单局部 Bug 按 §5 执行。
+普通 L2 变更（如常规功能、普通跨模块重构、内部组件替换）不强制前置复核，也不强制额外派发对抗性 diff reviewer。
 
-在现有方案、任务或决策记录里提供已批准的需求或决策、受影响的边界与调用方、查过的可复用实现，以及最小可行方案。
+需要复核时，在方案或任务记录里列出已批准需求、受影响边界与调用方、查过的可复用实现以及最简方案，按以下闭环推进：
 
-复核流程是一个对抗性闭环，按以下顺序推进，直到双方对方案达成一致：
-
-1. 主 agent 产出方案，连同上述取证写入方案、任务或决策记录。
-2. 自动开启一个未参与提出或实施该方案的子 Agent 担任独立 reviewer，要求其主动尝试推翻方案：直接核对相关 Spec、Contract、架构与代码，检查至少一个具体反例或失败场景，给出「通过」或「需修订」的依据；存在更小且同样可行的方案时给出比较。
-3. 主 agent 复核 reviewer 的结论与依据，不默认接受。双方一致则方案通过；有分歧则回到第 1 步修订方案，进入下一轮。
-4. 循环上限 **2 轮**。2 轮仍未收敛即停止循环，在方案记录中列出双方分歧点、各自依据与已排除的备选，交由用户决策；在此之前方案保持待批，受门禁的实现不得开始。
-5. 已通过方案发生实质变化时，只重新复核受影响的决定，不重跑全部轮次。
-
-能力降级按以下顺序取用，独立性与对抗性要求不变：优先子 Agent；无子 Agent 能力时用独立会话或满足独立条件的人员复核；两者都不可用时记为 `Reviewer: pending`，继续能独立进行的查证、复现和备选分析，受门禁的代码待复核通过后修改。降级不改变触发条件、轮次上限与升级门槛。
-
-每轮在方案记录中留下 reviewer 的「通过 / 需修订」结论与依据、主 agent 的复核意见、修订内容与轮次编号。完成前的代码审查按项目要求另行执行。
+1. 主 agent 产出方案。
+2. 派发未参与起草的独立子 Agent（无子 Agent 时由独立会话或人）评审，**减法审查优先**：首先质疑是否存在更简单的根本方案、指出可删掉的多余抽象/状态/参数/防御逻辑，再核对 Spec、Contract、现有代码与真实失败场景，给出「通过」或「需修订」的依据；**禁止为了凑反例硬塞防御逻辑**。
+3. 主 agent 独立核验 reviewer 结论，不默认接受；有分歧则修订方案。
+4. 循环上限 **2 轮**。未收敛即停止并列分歧交用户裁决；已通过方案发生实质变化时只复核受影响部分。
+5. 无独立 reviewer 时记 `Reviewer: pending`，继续可独立进行的查证，受门禁实现保持待审。
 
 ## 13. UPDATE KNOWLEDGE BEFORE IMPLEMENTATION
 
@@ -793,16 +742,20 @@ Plan 必须包含：
 - 测试策略
 - 验证方式
 
-## 16. MINIMAL CHANGE PRINCIPLE
+## 16. MINIMAL CHANGE & CLEAN DESIGN PRINCIPLE
 
 实现时遵守：
 
 ```text
-Implement the smallest coherent change
+Implement the simplest, cleanest coherent change
 that satisfies the approved spec.
 ```
 
-新增组件、服务、依赖或共享能力前，搜索现有入口和相似实现。需要新建、替换或自研时，在现有记录里说明候选路径、可覆盖的要求、关键缺口和选型理由。理由应来自当前需求、契约或验证结果。
+关键边界（避免误读“最小改动”）：
+
+- **接口干净优先于表面 diff 行数少**：不要为了少改调用方而硬留旧签名、叠加重叠回调（如同时传两个完成闭包）或跨层透传 `host` / `presenter` 参数。该改签名就直接改干净。
+- **反过度抽象与反过度防御**：不为单一实现造 protocol / policy / resolver / config 空壳；已有 UI/框架阻断（如全屏 HUD）或明确不变量时，不额外叠布尔防重入锁、冗余状态位或兜底分支。
+- 新增组件、服务、依赖或共享能力前先搜索现有实现，能直接复用不另造轮子。
 
 禁止未经要求进行：
 
@@ -1057,68 +1010,29 @@ Tests:     ✓ / issue / N/A
 
 简单 Bug 快速路径不执行完整 Reconciliation；Spec、Design、Contract 或 Tests 在本次改动不适用时标记为 `N/A`，只需确认直接根因、代码改动和选定验证一致。
 
-## 19.1 SYSTEMATIC ADVERSARIAL REVIEW
+## 19.1 SIMPLICITY & CORRECTNESS SELF-CHECK
 
-所有实现类改动在宣称完成前都必须进行系统性、对抗性的复核。复核不是“测试通过”的同义词，也不自动要求完整构建、全量测试或启动项目；它是主动尝试证明当前理解和修复仍然错误。
+实现类改动宣称完成前，主 Agent 扫一遍完整 diff 做一次快速自查（不强制固定模板输出，也不自动要求第二个 Agent）：
 
-复核至少覆盖：
+1. **减法审查（最先看）**：有没有更简单的根本方案？本次新增的抽象层、状态位、回调参数或防御分支里，哪些其实可以删掉？
+2. **链路与边界准确性**：受影响的页面生命周期、数据刷新顺序、埋点时机与既有调用方是否都准确无误？是否修在根因而不是掩盖症状？
+3. **真实失败路径与证据**：只针对在当前 UI/框架不变量下**真实可达**的失败路径检查恢复行为（不为全屏 HUD 已阻断的交互硬加锁）；宣称通过的验证必须有真实命令输出支撑。
 
-```text
-1. Correctness
-   当前改动是否符合正确性来源、用户确认的目标和验收条件？
-
-2. System understanding
-   是否理解受影响的入口、调用链、状态/数据流、输出和副作用？
-
-3. Root cause
-   修复点是否对应已证明的根因，而不是只改变显示、绕过错误或掩盖症状？
-
-4. Counterexamples
-   主动检查最可能失败的旁路、相邻分支、边界、空值、失败、重入、并发和重复调用路径。
-
-5. Regression and scope
-   是否破坏其他调用方、状态转换、权限、兼容性或既有行为？是否引入了无关改动？
-
-6. Evidence
-   选定的验证是否真的能支持结论？哪些内容仍未验证？
-```
-
-简单局部 Bug 做受影响调用链、状态/数据流、相邻条件和至少一个最可能反例的局部复核；非显然、间歇性、跨模块或高风险改动按完整流程扩大复核范围。复核发现根因、正确性、回归风险或验证证据仍不成立时，不得宣称完成，必须回到需求澄清、诊断、设计或实现阶段。
-
-实现类改动收尾时必须在任务回复或已有任务记录中明确记录以下最小复核证据，不为此新建文档：
-
-```text
-Root Cause / Change Rationale: 根因是什么，或本次变更为什么是必要的
-Counterexample Checked: 主动检查了哪个最可能失败的路径
-Affected Scope: 哪些调用方、状态、数据或副作用受影响
-Review Result: 通过 / issue / deferred
-```
-
-若项目或风险规则要求 reviewer，另需记录 `Reviewer: approved / pending`；`pending` 时只能报告为待审，不能将该高风险任务标记为完成。普通任务的这项复核可以由主 Agent 按证据完成，不自动要求第二个 Agent。
-
-`Review Result: deferred` 表示对抗性复核尚未完成，不能作为完成证据；只有 §6.1 中“不属于当前局部任务完成条件”的共享完整验证可以按其规则 deferred。
+仅当命中 §12.1 或项目明确要求独立 reviewer 时，才记录审批状态；普通改动由主 Agent 自查后直接交付。
 
 ## 20. DEFINITION OF DONE
 
-L0 完成条件是改动范围与判定一致、项目适用的检查通过、无遗留旧取值。
+L0 完成条件：改动范围与判定一致、适用静态检查通过、无遗留旧取值。
 
-完整流程任务只有在以下条件满足时才能标记完成。简单 Bug 快速路径也必须完成局部系统性对抗性复核，只是不要求完整 Reconciliation、全仓库扫描或全量构建；其余项目按适用性标记 `N/A`。
+实现类任务完成条件（按适用项核对，不适用不硬凑）：
 
 ```text
-[ ] Authoritative Spec reflects intended behavior
-[ ] Design reflects architecture
-[ ] Contracts are synchronized
-[ ] Code implements approved behavior
-[ ] Acceptance Criteria are covered
-[ ] Root cause is addressed rather than only the symptom
-[ ] Independent review approved the implemented proposal when §12.1 applies
-[ ] Selected validation passes; tests only when required
-[ ] Systematic adversarial review completed; no unresolved counterexample
-[ ] Project-required post-implementation reviewer approved, when applicable
-[ ] Migration / compatibility is handled
-[ ] No stale business references remain
-[ ] No unresolved ambiguity remains
-[ ] No unrelated refactor was introduced
+[ ] Approved Spec / Contract / Design synchronized (when behavior or contract changed)
+[ ] Clean, minimal root-cause implementation without speculative abstractions or redundant defenses
+[ ] Affected lifecycle, refresh chain, tracking, and callers verified
+[ ] Independent review completed (only when §12.1 or project rules require it)
+[ ] Proportional real verification passed (actual command output)
+[ ] No unrelated refactor, debug leftovers, or unresolved ambiguity
 ```
 
 ## 21. COMMUNICATION RULE
@@ -1187,41 +1101,7 @@ message 层只拦披露短语，不拦裸词：`ai` / `agent` / `assistant` / `b
 
 ## 22. EXECUTION SUMMARY FORMAT
 
-L0 不输出本格式，用三行结论加验证证据结束。完整流程任务结束时输出：
-
-```markdown
-## Classification
-...
-
-## Truth Source
-...
-
-## Changes
-...
-
-## Spec / Design / Contract Updates
-...
-
-## Tests
-...
-
-## Verification
-...
-
-## Remaining Risks / Follow-ups
-...
-```
-
-简单 Bug 快速路径使用简短收尾：
-
-```markdown
-Classification: Implementation Bug
-Root Cause: ...
-Changes: ...
-Selected Verification: ...
-Adversarial Review: ...
-Remaining Risks: ...
-```
+回复保持简短直给，不堆砌空洞章节模板；说明 **结论与关键改动**、**实际验证结果**、**剩余风险/待确认项（如有）** 即可。
 
 ## 23. NON-NEGOTIABLE RULES
 
@@ -1244,19 +1124,17 @@ Remaining Risks: ...
 
 9. Keep Spec as current truth; keep historical rationale in ADR / Git.
 
-10. Prefer minimal, coherent changes over opportunistic refactoring.
+10. Prefer the simplest, cleanest design over speculative abstractions, redundant defenses, or awkward signature patches; avoid unrelated refactoring.
 
-11. If correctness, expected behavior, boundary, failure behavior, or the implementation decision is unclear, stop and use the §3.1 route before coding.
+11. Understand affected lifecycle, refresh chain, and tracking boundaries before editing; if business behavior is unclear, ask one focused question with a recommendation.
 
-12. Every grilling question must include the current scenario and AI recommendation, ask only one question, and make the next question depend on the user's previous answer after independent validation.
+12. Never require an unavailable Skill by name; perform the equivalent minimum process when the Skill is not installed.
 
-13. Never require an unavailable Skill by name; perform the equivalent minimum process when the Skill is not installed.
+13. Never treat a user's answer as verified truth; challenge factual contradictions with evidence, while preserving the user's authority to make explicit business choices.
 
-14. Never treat a user's answer as verified truth; challenge contradictions with evidence, while preserving the user's authority to make an explicit business choice after understanding its impact.
+14. Never call a bug fixed merely because the symptom disappeared; address the proven root cause and verify with real command output.
 
-15. Never call a bug fixed merely because the symptom disappeared or a selected check passed; establish the affected system path and address the root cause.
-
-16. Before claiming completion, perform a systematic adversarial review and actively look for a counterexample, bypass, adjacent regression, or unsupported assumption.
+15. Before claiming completion, self-check the diff subtraction-first: verify nothing unnecessary was added, real boundaries hold, and evidence matches the claim.
 ```
 
 ## 24. MASTER WORKFLOW
@@ -1306,24 +1184,18 @@ Architecture Limitation?
 Correctness / expected behavior / acceptance clear?
 
 NO → STOP implementation
-      → Identify the uncertainty type
-      → §3.1 grilling, one question at a time
-      → Include scenario, impact, and AI recommendation
-      → Wait for the answer and base the next question on it
-      → Record the decision
+      → §3.1 grilling, one focused question at a time with recommendation
+      → Verify answer against code/Spec and record the decision
       → Reclassify and continue
 
 YES → continue
 
-Simple local Implementation Bug eligible for §5, including its pre-review check?
+Simple local Implementation Bug eligible for §5?
 
 YES → Confirm reproduction / expected / root cause
-      → Understand affected call chain / state / data flow
-      → Prove root cause, not only the symptom
-      → Minimal root-cause fix
-      → One targeted validation
-      → Local systematic adversarial review
-      → Skip full Impact Analysis / Plan / Document Drift / Reconciliation
+      → Understand affected call chain, lifecycle, refresh & tracking boundaries
+      → Clean minimal root-cause fix
+      → One targeted validation + brief diff self-check
       → DONE
 
 Multiple fixes eligible for §5 in one project/worktree?
@@ -1331,7 +1203,6 @@ Multiple fixes eligible for §5 in one project/worktree?
 YES → Each fix uses local targeted checks
       → Do not auto-run shared project build / test / run
       → Take the worktree lock before any build / test / run; release it when done
-      → Each fix still requires local root-cause understanding and adversarial review
       → Final full validation only when explicitly required
       → No concurrent build / test / run
       → Report local task completion only; do not claim project-level validation
@@ -1408,14 +1279,13 @@ Spec
         ↓
 
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-8.1 SYSTEMATIC ADVERSARIAL REVIEW
+8.1 SIMPLICITY & DIFF SELF-CHECK
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
-Root cause or symptom?
-Affected call chain / state / data flow?
-Most likely counterexample?
-Adjacent regression or bypass?
-Evidence sufficient?
+Can anything be simpler or deleted?
+Lifecycle / refresh / tracking accurate?
+Root cause fixed without redundant defense?
+Evidence matches claim?
 
         ↓
 

@@ -5,7 +5,7 @@ description: "Opt-in structured planning and execution workflow for new projects
 
 # Superpowers
 
-按需使用的结构化规划与实施流程，配合 `global/AGENTS.md` 的「新项目与大重构的前期规划」与 `ai-change-flow` 使用。
+按需使用的结构化规划与实施流程，配合 `global/AGENTS.md` 与 `ai-change-flow` 用于从零建项或大型跨模块重构。
 
 > 本 Skill 是**可选流程工具**，不是固定前置步骤：
 > - L0 文案/文档修改与普通 L1 局部实现直接按 `global/AGENTS.md` 执行，不套用本流程；
@@ -27,7 +27,7 @@ description: "Opt-in structured planning and execution workflow for new projects
 
 ### 2. Design Validation（设计确认与独立复核）
 - 将关键架构决定拆成易评审的小块（边界、数据流、失败路径、兼容与迁移影响），与用户对齐；
-- 命中 `global/AGENTS.md` / `ai-change-flow` 独立方案复核条件时，由独立 reviewer 对抗性复核通过后再进入实现；
+- 命中 `global/AGENTS.md` / `ai-change-flow` 高风险独立方案复核条件时，由独立 reviewer 减法优先复核通过后再进入实现；
 - 需要长期保留的架构或契约决策写入项目约定的 `docs/adr/<Module>/`。
 
 ### 3. Implementation Planning（可执行任务拆解）
@@ -44,9 +44,9 @@ description: "Opt-in structured planning and execution workflow for new projects
 - 宿主支持子 Agent 且存在多个独立子项时优先并发：只读调研/排查/审查自动并发；独立写入任务在需求明确、无顺序依赖且满足文件分区或 git worktree 隔离时优先并发（无需每次单独审批拆分），严禁多 Agent 并发写同一组文件；
 - 写入子 Agent 交付前各自自验，合并后必须由主会话统一审查集成点并做跨模块集成验证。
 
-### 6. Review & Handoff（对抗性复核与收尾）
-- 宣称完成前执行系统性对抗性复核（根因、边界、反例、回归与验证证据），必要时跑 `code-review` 双轴审查；
-- 保留工作区改动，汇报 `git status` / `git diff` 摘要、实际执行的验证结果和剩余风险，由用户决定后续提交或合并。
+### 6. Review & Handoff（减法自查与收尾）
+- 宣称完成前通读 diff 做减法优先自查（有没有更简单的根本方案、可删掉的多余抽象/状态/防御、真实边界与验证证据），必要时跑 `code-review` 双轴审查；
+- 保留工作区改动，汇报 `git status` / 关键 diff 摘要、实际执行的验证结果和剩余风险，由用户决定后续提交或合并。
 
 ## 参考资料
 
