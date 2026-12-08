@@ -53,4 +53,4 @@ bash scripts/gov skills sync --adopt-all
 
 GitHub 源的 `path` 为 `.` 时，从仓库根目录读取 Skill。根目录源可用 `upstreamName` 声明上游名称，安装时使用清单中的名称，摘要以调整名称后的目录为准。Windows 摘要按文件内容校验，源包含 Unix 可执行位时用 `windowsDigest` 记录对应的 Windows 摘要。
 
-当前原版 `codebase-design` 与 `diagnosing-bugs` 锁定在 [Matt Pocock Skills v1.3.2 对应提交](https://github.com/mattpocock/skills/commit/d1478fcb140db0b93c0c8df17bcfd311844749d0)。`grilling` 保留一次一问和事实核对。`code-review` 从项目现有文档读取规则和 Spec，并根据工具能力执行两路审查。项目要求独立审查时，单会话复核应明确标记其状态。
+当前原版 `codebase-design` 与 `diagnosing-bugs` 锁定在 [Matt Pocock Skills v1.3.2 对应提交](https://github.com/mattpocock/skills/commit/d1478fcb140db0b93c0c8df17bcfd311844749d0)。`grilling` 保留核心分叉一次一问（独立小项可合并 2–3 条）和事实核对。`code-review` 从项目现有文档读取规则和 Spec，并根据工具能力执行两路审查。项目要求独立审查时，单会话复核应明确标记其状态。

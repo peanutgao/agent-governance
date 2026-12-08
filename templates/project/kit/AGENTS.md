@@ -32,7 +32,7 @@ bash scripts/governance/verify.sh submit --profile <name> --json
 
 1. **先查复用，禁止绕过封装**：写业务代码前先查 `docs/architecture/tech-stack.md` 指向的 Token、二次封装组件、公共工具与三方库封装目录；有成熟开源库优先选用并登记，不自造重型轮子。
 2. **代码规范交给原生 Linter 强制拦截**：Design Token 防硬编码、禁止直引底层 UI/HTTP 库等约束统一配置在项目原生 Linter 并在 CI 执行。
-3. **先文档后实现，改需求必更 Spec**：新需求调研定案后先落 `docs/specs/<Module>/` 与 `docs/todos/<task>.md`；改需求前先更 Spec。仅 L0、恢复既有 Spec 的 L1 Bug、纯内部重构可在 commit 或 PR 中用 `Spec-Exempt: <类型> | reason=<原因>` 豁免。
+3. **行为变更必同步 Spec**：业务行为新增或变化在方案对齐、验证跑通后、提交/宣称完成前同步更新 `docs/specs/<Module>/`（跨仓公共契约需先锁契约再并行开发）；仅 L0、恢复既有 Spec 的 L1 Bug、纯内部重构可在 commit 或 PR 中用 `Spec-Exempt: <类型> | reason=<原因>` 豁免。
 4. **基建先于业务**：新项目或新模块先搭好最小 Token / 组件 / 三方库封装层并跑通构建与原生 Lint，再写业务功能。
 5. **分层验证与 V1 同步红线**：V1 本机快检（≤60s：原生 Lint / Typecheck / 针对性单测）强制当前轮次同步跑通，即使未接异步队列或远端 CI 也绝不跳过；编译报错修复默认不走异步（先本机同步收口最小可编译单元）；V2–V3 重型全量构建与打包默认经 `scripts/governance/verify.sh` 异步移交，不阻塞对话与并发构建。
 6. **价值驱动测试**：优先复用并补充保护真实业务契约与回归边界的行为测试，禁止为凑覆盖率刷无意义断言，禁止静默弱化或删除核心验收断言。

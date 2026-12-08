@@ -21,9 +21,9 @@ description: "Opt-in structured planning and execution workflow for new projects
 ## 核心阶段（按任务需要裁剪）
 
 ### 1. Brainstorming（需求澄清与方案探索）
-- 业务目标、边界或验收条件不清时，先按 `grilling` 逐问澄清，禁止猜测落地；
+- 业务目标、边界或验收条件不清时，先按 `grilling` 澄清（核心分叉一次 1 问，独立小项可合并 2–3 条），禁止猜测落地；
 - 需求明确后，搜索仓库已有组件、服务和约定，列出 2–3 个候选方案及取舍，推荐最简可行方案；
-- 已确认的业务行为写入项目约定的 `specs/<Module>/` 并同步索引；未确认内容不进 Spec。
+- 跨仓公共契约需先锁契约再并行开发；其余业务 Spec 待设计验证和代码跑通后在收尾同步，避免草稿锁死设计。
 
 ### 2. Design Validation（设计确认与独立复核）
 - 将关键架构决定拆成易评审的小块（边界、数据流、失败路径、兼容与迁移影响），与用户对齐；
@@ -45,7 +45,7 @@ description: "Opt-in structured planning and execution workflow for new projects
 - 写入子 Agent 交付前各自自验，合并后必须由主会话统一审查集成点并做跨模块集成验证。
 
 ### 6. Review & Handoff（减法自查与收尾）
-- 宣称完成前通读 diff 做减法优先自查（有没有更简单的根本方案、可删掉的多余抽象/状态/防御、真实边界与验证证据），必要时跑 `code-review` 双轴审查；
+- 宣称完成前通读 diff 做减法优先自查（有没有更简单的根本方案、可删掉的多余抽象/状态/防御、真实边界与验证证据），并将最终确认的业务行为同步到项目约定的 Spec（`docs/specs/<Module>/` 或既有仓 `specs/<Module>/`）与索引，必要时跑 `code-review` 双轴审查；
 - 保留工作区改动，汇报 `git status` / 关键 diff 摘要、实际执行的验证结果和剩余风险，由用户决定后续提交或合并。
 
 ## 参考资料
