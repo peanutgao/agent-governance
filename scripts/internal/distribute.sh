@@ -99,6 +99,9 @@ WORKBUDDY_RULE_PATH="$WORKBUDDY_DIR/rules/$WORKBUDDY_RULE_NAME"
 # 挂载能看到的唯一祖先约束入口。用普通文件副本而非软链：不依赖 VM 侧是否也共享 home，
 # 对任何挂载拓扑都成立。Claude Code 会从 cwd 向上逐级读取祖先目录的 CLAUDE.md。
 WORK_SHARE_DIR="$DEVICE_HOME/Documents/work"
+# 反过来在 VM 内运行时，真正生效的是挂载点上本仓父目录的 CLAUDE.md（由宿主机分发写入，
+# 不在本机 HOME 下）。--check 只读比对它，否则 VM 内看不出生效的那份规则是否过期。
+MOUNTED_WORK_CLAUDE="$(dirname "$REPO_DIR")/CLAUDE.md"
 
 # --- 目标定义 -------------------------------------------------------------
 # copy     ：内容来自仓库源文件，逐字节比对；受管路径为软链接时拒绝安装。
@@ -319,6 +322,17 @@ check_installed() {
       drifts=$((drifts + 1))
     fi
   done
+
+  # 只认首行与真源相同的副本，不把项目自己的同名 CLAUDE.md 误报为漂移。
+  if [[ "$MOUNTED_WORK_CLAUDE" != "$WORK_SHARE_DIR/CLAUDE.md" && -f "$MOUNTED_WORK_CLAUDE" ]] &&
+    [[ "$(head -n 1 "$MOUNTED_WORK_CLAUDE")" == "$(head -n 1 "$REPO_DIR/global/AGENTS.md")" ]]; then
+    if cmp -s "$REPO_DIR/global/AGENTS.md" "$MOUNTED_WORK_CLAUDE"; then
+      printf '一致  %s（挂载的工作区入口）\n' "$MOUNTED_WORK_CLAUDE"
+    else
+      printf '不一致 %s  ←  global/AGENTS.md（挂载的工作区入口：到挂载源主机运行 distribute）\n' "$MOUNTED_WORK_CLAUDE" >&2
+      drifts=$((drifts + 1))
+    fi
+  fi
 
   if (( ${#LINK_TARGETS[@]} > 0 )); then
     for entry in "${LINK_TARGETS[@]}"; do

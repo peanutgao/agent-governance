@@ -364,6 +364,44 @@ else
   failures=$((failures + 1))
 fi
 
+# 8. --check 比对挂载工作区入口（VM 内本仓父目录的 CLAUDE.md），忽略非治理副本。
+mounted_repo="$(make_fixture mounted)"
+mounted_home="$TEST_ROOT/mounted/home"
+mounted_entry="$TEST_ROOT/mounted/CLAUDE.md"
+run_distribution "$mounted_repo" "$mounted_home"
+
+printf '# project-owned rules\n' >"$mounted_entry"
+if with_home "$mounted_home" bash "$mounted_repo/scripts/gov" distribute --check >"$TEST_ROOT/check-mounted-foreign.out" 2>&1; then
+  printf 'PASS check-ignores-foreign-mounted-claude\n'
+else
+  printf 'FAIL check-ignores-foreign-mounted-claude\n' >&2
+  cat "$TEST_ROOT/check-mounted-foreign.out" >&2
+  failures=$((failures + 1))
+fi
+
+cp "$mounted_repo/global/AGENTS.md" "$mounted_entry"
+if with_home "$mounted_home" bash "$mounted_repo/scripts/gov" distribute --check >"$TEST_ROOT/check-mounted-clean.out" 2>&1 &&
+  grep -q "^一致  $mounted_entry" "$TEST_ROOT/check-mounted-clean.out"; then
+  printf 'PASS check-reports-current-mounted-claude\n'
+else
+  printf 'FAIL check-reports-current-mounted-claude\n' >&2
+  cat "$TEST_ROOT/check-mounted-clean.out" >&2
+  failures=$((failures + 1))
+fi
+
+printf 'stale line\n' >>"$mounted_entry"
+set +e
+with_home "$mounted_home" bash "$mounted_repo/scripts/gov" distribute --check >"$TEST_ROOT/check-mounted-stale.out" 2>&1
+check_mounted_code=$?
+set -e
+if [[ "$check_mounted_code" -ne 0 ]] && grep -q "不一致 $mounted_entry" "$TEST_ROOT/check-mounted-stale.out"; then
+  printf 'PASS check-detects-stale-mounted-claude\n'
+else
+  printf 'FAIL check-detects-stale-mounted-claude (exit %s)\n' "$check_mounted_code" >&2
+  cat "$TEST_ROOT/check-mounted-stale.out" >&2
+  failures=$((failures + 1))
+fi
+
 # 9. 字节长度门禁拒绝超过 24000 字节的 AGENTS.md。
 oversize_repo="$(make_fixture oversize)"
 oversize_home="$TEST_ROOT/oversize/home"
