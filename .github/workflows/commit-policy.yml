@@ -31,6 +31,8 @@ jobs:
           PUSH_BEFORE_SHA: ${{ github.event.before }}
           PUSH_AFTER_SHA: ${{ github.sha }}
           PUSH_DELETED: ${{ github.event.deleted }}
+          PUSH_REF_TYPE: ${{ github.ref_type }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           set -euo pipefail
 
@@ -46,6 +48,20 @@ jobs:
           if [[ "$EVENT_NAME" == "pull_request" ]]; then
             bash scripts/check-commit-attribution.sh \
               --range "$PR_BASE_SHA..$PR_HEAD_SHA" --governance
+          elif [[ "$PUSH_REF_TYPE" == "tag" ]]; then
+            target_commit="$(git rev-parse "${PUSH_AFTER_SHA}^{commit}")"
+            base=""
+            if [[ -n "${DEFAULT_BRANCH:-}" ]] &&
+              git rev-parse -q --verify "refs/remotes/origin/$DEFAULT_BRANCH" >/dev/null; then
+              base="$(git merge-base "refs/remotes/origin/$DEFAULT_BRANCH" "$target_commit" || true)"
+            fi
+            if [[ -n "$base" && "$base" != "$target_commit" ]]; then
+              bash scripts/check-commit-attribution.sh \
+                --range "$base..$target_commit" --governance
+            else
+              bash scripts/check-commit-attribution.sh \
+                --commit "$target_commit" --governance
+            fi
           elif [[ "$PUSH_BEFORE_SHA" == "$all_zero_sha" ]]; then
             command -v jq >/dev/null 2>&1 || { echo "jq is required for a new-branch push check." >&2; exit 1; }
             push_commit_count="$(jq -r '(.commits // []) | length' "$GITHUB_EVENT_PATH")"

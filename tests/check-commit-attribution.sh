@@ -222,6 +222,91 @@ post_history_human_commit="$(git -C "$REPO" rev-parse HEAD)"
 (cd "$REPO" && expect_success old_history_excluded --range "$old_history_commit..$post_history_human_commit")
 (cd "$REPO" && expect_failure_code audit_history 1 "$CHECKER" --audit-history)
 
+# 校验本仓 .github/workflows/commit-policy.yml 对 tag 推送的处理：
+# GitHub 的 tag 推送事件中 before 为全零且 commits 为空，须走 tag 分支而非误报缺少 commit 元数据。
+CI_SCRIPT="$TEST_ROOT/ci-commit-policy.sh"
+awk '
+  /- name: Reject AI\/Bot commit attribution/ { in_step=1; next }
+  in_step && /^[[:space:]]+run:[[:space:]]*\|[[:space:]]*$/ {
+    in_run=1
+    match($0, /^[[:space:]]*/)
+    run_indent=RLENGTH
+    next
+  }
+  in_run {
+    if ($0 ~ /^[[:space:]]*$/) { print ""; next }
+    match($0, /^[[:space:]]*/)
+    if (RLENGTH <= run_indent) { exit }
+    if (!body_indent) { body_indent=RLENGTH }
+    print substr($0, body_indent + 1)
+  }
+' "$ROOT_DIR/.github/workflows/commit-policy.yml" >"$CI_SCRIPT"
+
+if [[ ! -s "$CI_SCRIPT" ]] || ! bash -n "$CI_SCRIPT"; then
+  printf 'FAIL extract_commit_policy_ci_step\n' >&2
+  failures=$((failures + 1))
+else
+  CI_ORIGIN="$TEST_ROOT/ci-origin.git"
+  CI_REPO="$TEST_ROOT/ci-repo"
+  mkdir -p "$CI_REPO/scripts"
+  cp "$CHECKER" "$CI_REPO/scripts/check-commit-attribution.sh"
+  chmod +x "$CI_REPO/scripts/check-commit-attribution.sh"
+  git init -q --bare "$CI_ORIGIN"
+  git -C "$CI_REPO" init -q -b main
+  git -C "$CI_REPO" config user.name "Joseph Koh"
+  git -C "$CI_REPO" config user.email "joseph@example.com"
+  git -C "$CI_REPO" config core.hooksPath "$TEST_ROOT/empty-hooks"
+  git -C "$CI_REPO" add scripts/check-commit-attribution.sh
+  git -C "$CI_REPO" commit -q -m "chore: baseline"
+  git -C "$CI_REPO" remote add origin "$CI_ORIGIN"
+  git -C "$CI_REPO" push -q origin main
+  git -C "$CI_REPO" tag -a v1.0.0 -m "Release v1.0.0"
+
+  ci_main_sha="$(git -C "$CI_REPO" rev-parse HEAD)"
+  ci_tag_obj_sha="$(git -C "$CI_REPO" rev-parse v1.0.0)"
+  printf '{"commits":[]}\n' >"$TEST_ROOT/tag-event.json"
+
+  (cd "$CI_REPO" && expect_failure_code ci_tag_push_on_default_branch 0 \
+    env EVENT_NAME=push PR_BASE_SHA= PR_HEAD_SHA= \
+    PUSH_BEFORE_SHA=0000000000000000000000000000000000000000 \
+    PUSH_AFTER_SHA="$ci_main_sha" PUSH_DELETED=false \
+    PUSH_REF_TYPE=tag DEFAULT_BRANCH=main \
+    GITHUB_EVENT_PATH="$TEST_ROOT/tag-event.json" \
+    bash "$CI_SCRIPT")
+
+  (cd "$CI_REPO" && expect_failure_code ci_tag_push_annotated_tag_object 0 \
+    env EVENT_NAME=push PR_BASE_SHA= PR_HEAD_SHA= \
+    PUSH_BEFORE_SHA=0000000000000000000000000000000000000000 \
+    PUSH_AFTER_SHA="$ci_tag_obj_sha" PUSH_DELETED=false \
+    PUSH_REF_TYPE=tag DEFAULT_BRANCH=main \
+    GITHUB_EVENT_PATH="$TEST_ROOT/tag-event.json" \
+    bash "$CI_SCRIPT")
+
+  git -C "$CI_REPO" checkout -q -b bad-tag-branch main
+  git -C "$CI_REPO" commit --allow-empty -q -m $'docs: bad first commit\n\nCo-Authored-By: Helper Bot <bot@example.invalid>'
+  git -C "$CI_REPO" commit --allow-empty -q -m "docs: clean tip commit"
+  ci_bad_tip_sha="$(git -C "$CI_REPO" rev-parse HEAD)"
+  (cd "$CI_REPO" && expect_failure_code ci_tag_push_off_main_checks_full_range 1 \
+    env EVENT_NAME=push PR_BASE_SHA= PR_HEAD_SHA= \
+    PUSH_BEFORE_SHA=0000000000000000000000000000000000000000 \
+    PUSH_AFTER_SHA="$ci_bad_tip_sha" PUSH_DELETED=false \
+    PUSH_REF_TYPE=tag DEFAULT_BRANCH=main \
+    GITHUB_EVENT_PATH="$TEST_ROOT/tag-event.json" \
+    bash "$CI_SCRIPT")
+
+  git -C "$CI_REPO" checkout -q -b clean-tag-branch main
+  git -C "$CI_REPO" commit --allow-empty -q -m "docs: clean first commit"
+  git -C "$CI_REPO" commit --allow-empty -q -m "docs: clean second commit"
+  ci_clean_tip_sha="$(git -C "$CI_REPO" rev-parse HEAD)"
+  (cd "$CI_REPO" && expect_failure_code ci_tag_push_off_main_clean_range 0 \
+    env EVENT_NAME=push PR_BASE_SHA= PR_HEAD_SHA= \
+    PUSH_BEFORE_SHA=0000000000000000000000000000000000000000 \
+    PUSH_AFTER_SHA="$ci_clean_tip_sha" PUSH_DELETED=false \
+    PUSH_REF_TYPE=tag DEFAULT_BRANCH=main \
+    GITHUB_EVENT_PATH="$TEST_ROOT/tag-event.json" \
+    bash "$CI_SCRIPT")
+fi
+
 if (( failures > 0 )); then
   printf '%d attribution checks failed.\n' "$failures" >&2
   exit 1
