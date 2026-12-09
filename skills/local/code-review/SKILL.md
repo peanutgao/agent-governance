@@ -39,6 +39,7 @@ Do **not** inspect the diff in isolation. Actively search the rest of the reposi
 - **Hand-rolled wheel already covered by installed/mature OSS** — check whether newly written non-trivial logic (parsing, validation, HTTP, dates, retry, formatting, state, etc.) duplicates a library already installed in the repo or a standard mature library that should be preferred over DIY maintenance.
 - **Dead code & orphaned leftovers** — flag unused functions, exports, files, feature flags, commented-out blocks, or superseded implementations left behind by the change.
 - **Style / architecture drift** — flag new patterns (error handling, layering, styling, naming, DI, state) that contradict adjacent code in the same module or bypass documented wrappers/tokens.
+- **Over-defensive patches & distorted signatures** — flag redundant reentrancy locks/state flags when UI or framework already blocks interaction (e.g., full-screen HUD), overlapping completion callbacks tacked on to preserve old signatures, or cross-layer `host`/`presenter` parameter threading.
 
 #### B. Smell baseline (Fowler _Refactoring_, ch.3)
 Applies even when a repo documents nothing. Two rules bind it:

@@ -11,7 +11,7 @@
 
 ## Stage 0：项目画像、目标与 Non-Goals
 
-进入 Stage 1 前，通过 `grilling` 确认以下四项（一次一问，不猜测）：
+进入 Stage 1 前，通过 `grilling` 确认以下四项（核心分叉一次 1 问，独立小项可合并 2–3 条一次确认，不猜测）：
 
 1. **核心目标与 Non-Goals**：首期最小闭环要解决什么问题，明确列出至少 2–3 条首期**不做**的范围（防止需求膨胀和 AI 顺手造大框架）。
 2. **项目运行形态**：
@@ -85,7 +85,7 @@
 ## Stage 5：放行进入常规业务开发与定期清理闭环
 
 Stage 0–4 全部验收通过后，将 `<project>/docs/todos/001-bootstrap.md` 标为 `Status: ready-to-close` 并勾完收尾，转入常规 Spec-Driven 迭代：
-- 新功能 / 改需求：先更新 `docs/specs/`（或 `docs/contracts/`）与 `docs/todos/` → 再写代码；
+- 新功能 / 改需求：先对齐核心方案并跑通实现，提交/宣称完成前同步更新 `docs/specs/` 与 `docs/todos/`（涉及跨仓公共契约时先锁 `docs/contracts/` 再并行开发）；
 - 写代码前：先查 `docs/architecture/tech-stack.md` 指向的封装与公共目录，优先复用既有能力；
 - 合并前：对重要变更跑一次独立 `code-review`（含跨仓反重复造轮子、已装开源库核对与死代码审查）；
 - 定期垃圾回收（每 1–2 周）：运行死代码/重复代码扫描清理熵增，并将反复出现的偏移模式**升级为一条新的原生 Linter / ArchUnit 规则**，而非继续往 `AGENTS.md` 堆文字。

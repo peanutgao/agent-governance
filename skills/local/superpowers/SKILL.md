@@ -5,7 +5,7 @@ description: "Opt-in structured planning and execution workflow for new projects
 
 # Superpowers
 
-按需使用的结构化规划与实施流程，配合 `global/AGENTS.md` 的「新项目与大重构的前期规划」与 `ai-change-flow` 使用。
+按需使用的结构化规划与实施流程，配合 `global/AGENTS.md` 与 `ai-change-flow` 用于从零建项或大型跨模块重构。
 
 > 本 Skill 是**可选流程工具**，不是固定前置步骤：
 > - L0 文案/文档修改与普通 L1 局部实现直接按 `global/AGENTS.md` 执行，不套用本流程；
@@ -21,13 +21,13 @@ description: "Opt-in structured planning and execution workflow for new projects
 ## 核心阶段（按任务需要裁剪）
 
 ### 1. Brainstorming（需求澄清与方案探索）
-- 业务目标、边界或验收条件不清时，先按 `grilling` 逐问澄清，禁止猜测落地；
+- 业务目标、边界或验收条件不清时，先按 `grilling` 澄清（核心分叉一次 1 问，独立小项可合并 2–3 条），禁止猜测落地；
 - 需求明确后，搜索仓库已有组件、服务和约定，列出 2–3 个候选方案及取舍，推荐最简可行方案；
-- 已确认的业务行为写入项目约定的 `docs/specs/<Module>/`（既有仓沿用 `specs/<Module>/`）并同步索引；未确认内容不进 Spec。
+- 跨仓公共契约需先锁契约再并行开发；其余业务 Spec 待设计验证和代码跑通后在收尾同步，避免草稿锁死设计。
 
 ### 2. Design Validation（设计确认与独立复核）
 - 将关键架构决定拆成易评审的小块（边界、数据流、失败路径、兼容与迁移影响），与用户对齐；
-- 命中 `global/AGENTS.md` / `ai-change-flow` 独立方案复核条件时，由独立 reviewer 对抗性复核通过后再进入实现；
+- 命中 `global/AGENTS.md` / `ai-change-flow` 高风险独立方案复核条件时，由独立 reviewer 减法优先复核通过后再进入实现；
 - 需要长期保留的架构或契约决策写入项目约定的 `docs/adr/<Module>/`。
 
 ### 3. Implementation Planning（可执行任务拆解）
@@ -36,16 +36,16 @@ description: "Opt-in structured planning and execution workflow for new projects
 - 坚持 YAGNI 与最小连贯改动，不夹带无关重构或推测性抽象。
 
 ### 4. Implementation & Testing（实现与相称验证）
-- 存在合适测试接缝时优先采用测试驱动（先写失败测试，再做最小实现，最后重构）；没有合适测试接缝时不强行造无价值桩测试，改用可观测的针对性验证；
+- 存在合适测试接缝时优先采用测试驱动（先写失败测试，再做最小实现，最后重构）；没有合适测试接缝时不强行造无价值桩测试，改用可观测的局部验证；
 - 严格遵守「只改范围内文件、不吞错掩盖根因、验证先局部后整体」；
 - 绝不在未经用户明确授权时执行 `git commit` 或全量破坏性操作。
 
 ### 5. Parallel Subagents（独立子任务优先并发）
 - 并发条件与分工按全局基线「子 Agent 并发」执行；本流程额外要求：任务清单为每个写入子 Agent 写明独占的文件分区或 worktree，任一子任务发现 Spec 冲突或架构缺口时全体暂停，回到需求变更门禁。
 
-### 6. Review & Handoff（对抗性复核与收尾）
-- 宣称完成前执行系统性对抗性复核（根因、边界、反例、回归与验证证据），必要时跑 `code-review` 双轴审查；
-- 保留工作区改动，汇报 `git status` / `git diff` 摘要、实际执行的验证结果和剩余风险，由用户决定后续提交或合并。
+### 6. Review & Handoff（减法自查与收尾）
+- 宣称完成前通读 diff 做减法优先自查（有没有更简单的根本方案、可删掉的多余抽象/状态/防御、真实边界与验证证据），并将最终确认的业务行为同步到项目约定的 Spec（`docs/specs/<Module>/` 或既有仓 `specs/<Module>/`）与索引，必要时跑 `code-review` 双轴审查；
+- 保留工作区改动，汇报 `git status` / 关键 diff 摘要、实际执行的验证结果和剩余风险，由用户决定后续提交或合并。
 
 ## 参考资料
 

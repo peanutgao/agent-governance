@@ -37,7 +37,7 @@ bash scripts/governance/verify.sh submit --profile <name> --json
 
 1. **先查复用，禁止绕过封装**：写业务代码前先查 `docs/architecture/tech-stack.md` 指向的 Token、二次封装组件、公共工具与三方库封装目录；有成熟开源库优先选用并登记，不自造重型轮子。
 2. **代码规范交给原生 Linter 强制拦截**：Design Token 防硬编码、禁止直引底层 UI/HTTP 库等约束统一配置在项目原生 Linter 并在 CI 执行。
-3. **先文档后实现，改需求必更 Spec**：新需求调研定案后先落 `docs/specs/<Module>/` 与 `docs/todos/<task>.md`；改需求前先更 Spec。仅 L0、恢复既有 Spec 的 L1 Bug、纯内部重构可用 `Spec-Exempt: <类型> | reason=<原因>` 豁免：写在提交说明里只覆盖该提交自己的改动，写在 PR 正文里覆盖整个 PR（合并后的 push 检查经 GitHub API 读取 PR 正文，不可用时只认提交说明）。`governance.config.json` 的门禁改动从下一个提交起生效。
+3. **行为变更必同步 Spec**：业务行为新增或变化在方案对齐、验证跑通后、提交/宣称完成前同步更新 `docs/specs/<Module>/`（跨仓公共契约需先锁契约再并行开发）。仅 L0、恢复既有 Spec 的 L1 Bug、纯内部重构可用 `Spec-Exempt: <类型> | reason=<原因>` 豁免：写在提交说明里只覆盖该提交自己的改动，写在 PR 正文里覆盖整个 PR（合并后的 push 检查经 GitHub API 读取 PR 正文，不可用时只认提交说明）。`governance.config.json` 的门禁改动从下一个提交起生效。
 4. **基建先于业务**：新项目或新模块先搭好最小 Token / 组件 / 三方库封装层并跑通构建与原生 Lint，再写业务功能。
 5. **分层验证**：按 `AI-GOVERNANCE.md` §11——V1 改动快检每个任务跑，全量检查提交前跑一次，V2–V3 经 `scripts/governance/verify.sh` 异步；本项目命令见上方「常用命令」。
 

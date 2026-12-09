@@ -15,7 +15,7 @@
 ## 2. 依赖准入与防自研
 
 - 不自研 HTTP 客户端、DI 容器、事件总线、复杂校验器、日期时间库或认证加密协议；优先采用成熟开源方案。
-- 引入新第三方依赖前按 `AI-GOVERNANCE.md` §13 给出候选对比，更新本表（或 ADR）并通过 `.github/CODEOWNERS` 评审。
+- 引入新第三方依赖前按 `AI-GOVERNANCE.md` §13「依赖准入」给出候选对比，更新本表（或 ADR）并通过 `.github/CODEOWNERS` 评审。
 
 ## 3. 原生 Linter、死代码与架构门禁推荐（接入 CI）
 
