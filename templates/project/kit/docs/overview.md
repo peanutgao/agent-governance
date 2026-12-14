@@ -11,9 +11,10 @@
 | --- | --- | --- | --- | --- |
 | _示例_ | _`<app>/`_ | _按端填写_ | _端职责_ | _`<app>/AGENTS.md`_ |
 
-## 3. 共有文档与各端文档边界
+## 3. 共有文档、派生上下文与各端边界
 
-- **项目共有文档（顶层 `docs/`）**：项目背景与术语（本文件）、跨端共享契约（`docs/contracts/`）、跨端业务 Spec（`docs/specs/`）、跨端总计划（`docs/todos/`）、全局架构决策（`docs/adr/`）。
+- **手写意图真源（顶层 `docs/`）**：项目背景与术语（本文件）、跨端共享契约（`docs/contracts/`）、跨端业务 Spec（`docs/specs/`，记业务规则、不变量、源码/测试锚点与验收反例）、总计划（`docs/todos/`，合入后移入 `docs/todos/archive/`）、全局架构决策（`docs/adr/`）。
+- **按需可选目录**：`docs/generated/`（由构建或脚本自动导出的只读结构事实，如 DB Schema、路由表、错误码表，不手写维护）；`docs/references/`（关键三方库版本速查或 `llms.txt`）。
 - **各端专属文档（`<app>/docs/`）**：本端选型与封装目录地图（`<app>/docs/architecture/tech-stack.md`）、本端专属 Spec（`<app>/docs/specs/`）；跨端规则只写顶层，不复制两份。
 
 ## 4. 领域术语表（Glossary）

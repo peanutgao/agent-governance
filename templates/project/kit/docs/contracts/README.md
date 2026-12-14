@@ -4,4 +4,4 @@
 
 | 契约名称 | 路径 | 生产端 | 消费端 | 说明 |
 | --- | --- | --- | --- | --- |
-| _示例 API 契约_ | `docs/contracts/openapi.json` | _backend_ | _frontend / ios / admin_ | _REST 接口定义_ |
+| _示例 API 契约_ | `docs/contracts/<api>.openapi.json` | _backend_ | _frontend / ios / admin_ | _REST 接口定义_ |

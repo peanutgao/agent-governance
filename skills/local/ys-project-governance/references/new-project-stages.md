@@ -88,4 +88,4 @@ Stage 0–4 全部验收通过后，将 `<project>/docs/todos/001-bootstrap.md` 
 - 新功能 / 改需求：先对齐核心方案并跑通实现，提交/宣称完成前同步更新 `docs/specs/` 与 `docs/todos/`（涉及跨仓公共契约时先锁 `docs/contracts/` 再并行开发）；
 - 写代码前：先查 `docs/architecture/tech-stack.md` 指向的封装与公共目录，优先复用既有能力；
 - 合并前：对重要变更跑一次独立 `code-review`（含跨仓反重复造轮子、已装开源库核对与死代码审查）；
-- 定期垃圾回收（每 1–2 周）：运行死代码/重复代码扫描清理熵增，并将反复出现的偏移模式**升级为一条新的原生 Linter / ArchUnit 规则**，而非继续往 `AGENTS.md` 堆文字。
+- 定期清理与文档园丁（每 1–2 周）：按 `ys-doc-gardening` Skill 执行巡检——运行 `check-doc-links.py` 与 `check-spec-sync.py --audit-exempt` 清理失效锚点、漂移 Spec、已完结 Todo（移入 `docs/todos/archive/`），配合死代码/重复代码扫描清理熵增，并将反复出现的偏移模式**升级为一条新的原生 Linter / ArchUnit 规则**，而非继续往 `AGENTS.md` 堆文字。

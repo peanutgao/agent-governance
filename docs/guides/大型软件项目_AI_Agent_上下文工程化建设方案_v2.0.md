@@ -139,11 +139,13 @@ project/
 └── docs/
     ├── overview.md                  # 项目整体情况、Non-Goals、多端分工与术语
     ├── contracts/                   # 跨端共享 API / Event / Schema / Token 契约
-    ├── specs/                       # 业务 Spec 索引与模块正文（docs/specs/<Module>/）
-    ├── todos/                       # 实施计划与可执行 Todo（docs/todos/）
+    ├── specs/                       # 业务 Spec 索引与模块正文（含锚点与验收反例）
+    ├── todos/                       # 实施计划（完结合入后移入 archive/）
     ├── adr/                         # 长期架构决策记录（docs/adr/<Module>/）
-    └── architecture/
-        └── tech-stack.md            # 批准开源选型与封装/公共目录地图
+    ├── architecture/
+    │   └── tech-stack.md            # 批准开源选型与封装/公共目录地图
+    ├── generated/                   # （可选）脚本导出的只读结构事实（DB Schema/路由表/错误码）
+    └── references/                  # （可选）关键三方库版本速查或 llms.txt
 ```
 
 除 `AGENTS.md` 和必要的导航入口外，具体业务文档按真实需求随迭代创建；已有项目若采用 `specs/` + `plans/` 或既有 `docs/architecture/` 目录，直接沿用并在入口指向即可，禁止为了凑结构生成空泛文档或复制第二套真源。
@@ -223,7 +225,7 @@ project/
 1. **6 阶段起盘顺序**：需求与 Non-Goals 澄清（`grilling`）→ 规范目录与轻量自包含治理落盘（`bash scripts/gov project init`）→ 成熟开源选型/ADR/首版 Spec & Todo 与独立方案复核 → **最小基建与二次封装先行**（UI 端先建 Primitive/Semantic Design Token 与核心组件二次封装；全端先建网络/日志/错误/存储三方库薄封装，并把目录地图写入 `docs/architecture/tech-stack.md`）→ **Walking Skeleton**（跑通 1 条最小端到端烟测链路 + 构建/单测/原生 Lint/治理门禁全绿）→ 放行业务功能开发。
 2. **三类低维护成本硬门禁**：
    - **代码与样式规范**：交给各端成熟**原生 Linter**（ESLint `no-restricted-imports` + Stylelint Token 规则、Java Checkstyle/ArchUnit、iOS SwiftLint `custom_rules`、Kotlin Detekt `ForbiddenImport`），报错文案直接指路到项目封装入口，不自研跨语言正则扫描器；
-   - **Spec / Todo 防遗忘与提交归属**：用轻量 `check-spec-sync.py`（改业务源码要求同步 `docs/specs/` 或 `docs/contracts/`，仅放行显式 `Spec-Exempt:`）+ `check-commit-attribution.sh` 接入本地 `commit-msg` 与 CI，跨所有 AI 工具生效；
+   - **Spec / Todo 防遗忘、锚点防腐与提交归属**：用轻量 `check-spec-sync.py`（改业务源码要求同步 `docs/specs/` 或 `docs/contracts/`，支持可选 `moduleMappings` 模块级绑定、显式 `Spec-Exempt:` 与 `--audit-exempt` 热点审计）+ `check-doc-links.py`（校验文档相对链接与 `Code-Anchors`/`Test-Anchors` 可达性）+ `check-commit-attribution.sh` 接入本地 `commit-msg` 与 CI，跨所有 AI 工具生效；配合 [`ys-doc-gardening`](../../skills/local/ys-doc-gardening/SKILL.md) 定期巡检漂移与归档过期 Todo；
    - **第三方依赖与治理边界保护**：用平台原生 `.github/CODEOWNERS` 保护依赖清单、CI 与钩子路径，配合 PR 模板强制核对选型记录。
 
 ## 9. 上下文与知识生命周期

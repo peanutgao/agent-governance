@@ -1,5 +1,10 @@
 # 验证执行与证据
 
+- **Status**: `active`
+- **Module**: `verify`
+- **Code-Anchors**: `scripts/internal/verify.py`, `scripts/internal/init_project_governance.py`
+- **Test-Anchors**: `tests/verify.py`, `tests/verify.sh`, `tests/init-project-governance.sh`
+
 本规格适用于治理仓 3.4 起的版本及其分发的验证器。项目在 `governance.verify.json` 登记实际验证命令。
 
 ## 执行与恢复

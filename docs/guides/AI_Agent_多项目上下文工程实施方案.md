@@ -9,7 +9,7 @@
 
 **推荐主方案（区分新建项目与存量老项目）：**
 
-- **新建项目（单端 / 多端 Monorepo）**：优先按[六阶段建项流程](../../skills/local/ys-project-governance/references/new-project-stages.md)起盘，并用 `bash scripts/gov project init --target <project> [--apps ...]` 一键落盘精简 `AGENTS.md`（多端含路由表）、薄指针、`docs/{overview.md,contracts,specs,todos,adr,architecture/tech-stack.md}`、`.github/CODEOWNERS` 及 `check-spec-sync.py` + `check-commit-attribution.sh` 机械门禁。
+- **新建项目（单端 / 多端 Monorepo）**：优先按[六阶段建项流程](../../skills/local/ys-project-governance/references/new-project-stages.md)起盘，并用 `bash scripts/gov project init --target <project> [--apps ...]` 一键落盘精简 `AGENTS.md`（多端含路由表）、薄指针、`docs/{overview.md,contracts,specs,todos,adr,architecture/tech-stack.md}`（按需增设 `docs/generated/` 与 `docs/references/`）、`.github/CODEOWNERS` 及 `check-spec-sync.py`（支持可选 `moduleMappings` 与 `--audit-exempt`）+ `check-doc-links.py` + `check-commit-attribution.sh` 机械门禁。
 - **存量老项目 / 跨多仓库改造**：按本方案第 1 节先做 **P0 只读盘点**，最小侵入接入 `AGENTS.md` 与文档导航，不强行重排老仓目录。
 
 核心共同原则：
@@ -27,7 +27,7 @@
 | 类别 | 示例 | 存放位置 | 准确性要求 |
 |---|---|---|---|
 | Agent 行为规则 | 修改前查调用方，不虚构 API | `AGENTS.md` | 团队审查；工具实际加载验证 |
-| 已核实的项目知识 | 核心模块职责、状态不变量 | 既有 docs 或 `docs/ai/` | 引用源码、契约、提交或已确认设计 |
+| 已核实的项目知识 | 核心模块职责、状态不变量 | 既有 `docs/`（如 `docs/overview.md`、`docs/specs/`） | 引用源码、契约、提交或已确认设计 |
 | 会话/任务记录 | 本次方案、未解决问题、运行结果 | Issue、PR、任务文档 | 标注状态；不自动升级为长期规则 |
 
 **警告：** `AGENTS.md` 是给模型的指令，不是访问控制；Git/CI/沙箱/审批才是执行边界。项目文档也不是程序运行行为的替代证据。
@@ -80,20 +80,24 @@ find . -maxdepth 3 -type f \( -name README.md -o -name CONTRIBUTING.md -o -name 
 
 ### 2.1 单仓库 / 服务仓库推荐布局
 
+新建项目直接采用与脚手架一致的 `docs/` 分层；存量仓库优先复用既有目录，仅补充缺失的导航索引（统一使用同一套 Spec 状态与锚点元数据，不长期维护两套并行的目录/元数据口径）：
+
 ```text
 <repo-root>/
 ├── AGENTS.md                    # 共享项目指令（唯一权威正文）
 ├── docs/                        # 若已有则复用
-│   └── ai/                      # 仅在需要时创建
-│       ├── INDEX.md             # 文档导航、状态和负责人
-│       ├── architecture.md      # 经验证的系统地图（可选）
-│       ├── contracts.md         # 接口契约入口和消费者（可选）
-│       ├── workflows.md         # 构建/测试命令的已验证登记（可选）
-│       └── decisions/           # ADR（可选）
+│   ├── overview.md              # 项目总览、Non-Goals 与术语（最小入口）
+│   ├── specs/                   # 业务 Spec 索引与模块正文（Status / Code-Anchors / Test-Anchors / 验收反例）
+│   ├── contracts/               # 权威接口 / Schema / Token 契约入口（按需）
+│   ├── todos/                   # 实施计划（完结合入后移入 archive/，按需）
+│   ├── adr/                     # 长期架构决策记录（按需）
+│   ├── architecture/            # tech-stack.md 选型与封装地图（按需）
+│   ├── generated/               # 脚本自动导出的只读结构事实，如 DB Schema / 路由表（按需，不手写）
+│   └── references/              # 外部框架/SDK 速查或 llms.txt（按需）
 └── <原有源码与配置，保持原样>
 ```
 
-`docs/ai/` 是建议命名，不是任何 Agent 的内置特殊目录。已有 `docs/architecture/` 或 API 规范时，可以让 `INDEX.md` 指向它们，不应复制一份。
+若存量仓 `docs/` 历史文档过于杂乱，可在不搬迁旧文档的前提下用 `docs/overview.md` 或 `docs/specs/README.md` 指向既有文档，切忌复制一份与原文档分叉的副本。
 
 ### 2.2 Monorepo
 
@@ -107,7 +111,7 @@ find . -maxdepth 3 -type f \( -name README.md -o -name CONTRIBUTING.md -o -name 
 
 ## 3. 直接可采用的项目级 AGENTS.md
 
-> 此模板不含任何虚构的构建命令或路径。创建 `docs/ai/INDEX.md` 后才能保留对它的引用；如尚未创建，将对应句子删除。推荐项目规则以简洁、稳定为主。
+> 此模板不含任何虚构的构建命令或路径。创建 `docs/overview.md` / `docs/specs/README.md` 后才能保留对应引用；如尚未创建，将对应句子删除。推荐项目规则以简洁、稳定为主。
 
 ```markdown
 # Repository Agent Instructions
@@ -123,7 +127,7 @@ find . -maxdepth 3 -type f \( -name README.md -o -name CONTRIBUTING.md -o -name 
 - Discover the smallest relevant scope through targeted search.
 - Inspect implementations, call sites, public contracts, affected tests, and possible consumers.
 - For cross-repository changes, identify accessible dependent repositories and explicitly list inaccessible ones.
-- Read only task-relevant documentation from docs/ai/INDEX.md.
+- Read only task-relevant documentation from `docs/overview.md` and `docs/specs/README.md`.
 
 ## Changes
 - Prefer the smallest maintainable change that fully meets the requirement.
@@ -151,7 +155,7 @@ find . -maxdepth 3 -type f \( -name README.md -o -name CONTRIBUTING.md -o -name 
 - Unverified assumptions, blockers, and risks
 ```
 
-**在创建规则时必须执行的一致性检查：** 确保 `docs/ai/INDEX.md` 存在；如已有其他规则，要人工合并而不是覆盖。生产仓库中建议对 `AGENTS.md` 设置 Code Owners 审核（如果平台支持）。
+**在创建规则时必须执行的一致性检查：** 确保被引用的文档入口真实存在；如已有其他规则，要人工合并而不是覆盖。生产仓库中建议对 `AGENTS.md` 设置 Code Owners 审核（如果平台支持）。
 
 ---
 
@@ -222,21 +226,19 @@ find . -maxdepth 3 -type f \( -name README.md -o -name CONTRIBUTING.md -o -name 
 
 ### 5.1 先创建导航，不创建“空的完整知识库”
 
-`docs/ai/INDEX.md` 初始模板：
+`docs/specs/README.md`（或存量仓最小导航页）初始模板：
 
 ```markdown
-# Repository knowledge index
+# 业务 Spec 与项目知识索引
 
-Status: INITIAL / REVIEWED / NEEDS_UPDATE
-Owner: <待确认>
-Reviewed against commit: <待确认>
+- 状态词表：`observed`（存量观察笔记，无授权效力）｜`draft`（起草中）｜`active`（已批准生效）｜`stale`（源码已变待核对）｜`deprecated`（已退役）
 
 ## Current authoritative sources
-| Topic | Source | Maintainer | Status |
-|---|---|---|---|
-| Architecture | <已存在的文档路径或待确认> | <待确认> | UNVERIFIED |
-| API contracts | <已存在的规范文件或待确认> | <待确认> | UNVERIFIED |
-| Build and tests | <已存在的 CI/脚本位置或待确认> | <待确认> | UNVERIFIED |
+| Topic | Source | Status |
+|---|---|---|
+| Overview / Architecture | <已存在的文档路径或待确认> | `observed` |
+| API contracts | <已存在的规范文件或待确认> | `observed` |
+| Build and tests | <已存在的 CI/脚本位置或待确认> | `observed` |
 
 ## Known gaps
 - <尚无证据支持的模块/关系>
@@ -246,48 +248,47 @@ Read only the sources relevant to the current task.
 If a link or claim conflicts with current code, record the discrepancy.
 ```
 
-文档中占位符必须保留 `UNVERIFIED`，直到能够提供证据；绝不能直接将其改成“已验证”。
+文档中占位符必须保留 `UNVERIFIED` 或 `observed`，直到能够提供证据并获审查确认；绝不能直接将其改成 `active`。
 
-### 5.2 四类知识与模板
+### 5.2 统一文档元数据与四类知识边界
 
-**架构文档（可选）**：系统边界、入口、模块职责、调用依赖、主要运行路径、证据。  
-**接口文档（可选）**：契约文件地址、版本与变更规则、提供方、已确认消费者；不复制完整 Schema。  
-**业务不变量（可选）**：业务规则、触发条件、禁止状态、源码/产品依据、测试覆盖。  
-**ADR（可选）**：决策上下文、选项、取舍、状态、批准人、日期、被取代的决策。
+新建项目与存量项目统一采用同一套状态词表与锚点字段（与脚手架 `docs/specs/_template.md` 对齐），确保 `check-doc-links.py` 可机械校验：
 
-架构文档模板：
+- **状态词表**：`observed`（存量观察笔记，无授权效力）｜`draft`（起草中）｜`active`（已批准生效）｜`stale`（代码已变待核对）｜`deprecated`（已退役）
+- **核心元数据**：`Code-Anchors`（核心入口源码路径）、`Test-Anchors`（守卫验收条件的测试路径）；负责人与核对记录以 Git 历史为准，避免重复抄写腐化
+- **四类知识边界**：
+  - **业务 Spec（`docs/specs/`）**：业务规则、不变量、权限/失败边界与**验收反例表（场景 | 预期）**；
+  - **权威契约（`docs/contracts/`）**：OpenAPI/Proto/Schema/Token 真源地址、版本与消费者清单；不手抄完整 Schema；
+  - **架构决策（`docs/adr/`）**：决策上下文、选项、取舍、状态与被取代关系；
+  - **派生结构事实（`docs/generated/`，可选）**：DB Schema、路由表、错误码全表等易漂移事实由构建/脚本自动导出，不手写维护在 Spec 内。
+
+模块 Spec / 架构事实模板：
 
 ```markdown
 # <系统或模块名称>
-Status: DRAFT / REVIEWED / STALE
-Owner: <负责人>
-Verified revision: <Git commit>
+- **Status**: `observed` / `draft` / `active` / `stale` / `deprecated`
+- **Module**: `<Module>`
+- **Code-Anchors**: `<实际存在的入口源文件>`
+- **Test-Anchors**: `<守卫本模块行为的测试文件>`
 
-## Boundary and responsibility
-<只写已验证的职责>
+## 边界与职责
+<只写已验证的职责与非目标>
 
-## Entry points
-- <实际存在的源文件/符号>
+## 业务规则、不变量与依赖
+- <有源码、契约或已批准 Spec 证据的约束>
 
-## Dependencies and consumers
-- <有源码/契约证据的关系>
-
-## Non-obvious constraints
-- <历史决策、业务不变量；附证据>
-
-## Verification and tests
-- <真实路径及真实命令；未确认则写 UNVERIFIED>
-
-## Open questions
-- <无法确认的事项>
+## 可观测验收反例
+| 场景 | 预期 |
+| --- | --- |
+| <关键边界或反例> | <明确的可观测结果> |
 ```
 
 ### 5.3 “先核查再写入”步骤
 
-1. Agent 读取现有文档和实际源码，输出 **DRAFT**；每个重要声明关联源码路径、契约版本或 ADR。
+1. Agent 读取现有文档和实际源码，输出 `observed`（存量现状观察）或 `draft`（待批准新规则）；每个重要声明关联源码路径、契约版本或 ADR。
 2. Agent 使用引用/搜索检查最容易推翻结论的情况（例如多实现、运行时配置分支、历史接口）。
-3. 维护人审查 DRAFT，区分事实、推断、未证实内容。
-4. 通过审查才标记 **REVIEWED**，填写验证所针对的提交；后续源码更新不自动意味着文档失效，但需要按影响范围再核查。
+3. 维护人审查草稿，区分事实、推断、未证实内容。
+4. 通过审查才标记 `active`；后续源码更新不自动意味着文档失效，但需按影响范围再核查（过期未核对时标 `stale`）。
 5. 禁止把 Agent 的完整思考过程、一次性日志或每个函数注释自动汇入长期文档。
 
 ### 5.4 文档更新触发器
@@ -301,7 +302,7 @@ Verified revision: <Git commit>
 | 局部 UI 文案或简单局部修复 | 通常不涉及长期知识 | 不自动更新 |
 | 单纯格式化 | 通常不涉及 | 不自动更新 |
 
-**建议：** 每月做轻量巡检，但把它视为管理建议，而非默认安装的自动化任务。
+**定期巡检（Doc Gardening）：** 建议每 1–2 周或里程碑收尾按 [`ys-doc-gardening`](../../skills/local/ys-doc-gardening/SKILL.md) 执行轻量巡检：运行 `check-doc-links.py` 校验链接与锚点、运行 `check-spec-sync.py --audit-exempt` 排查高频豁免盲区、将已完结 Todo 移入 `docs/todos/archive/`，并把反复出现的偏移模式升级为原生 Linter 规则而非堆文字。
 
 ---
 
@@ -442,7 +443,7 @@ Documentation: <已更新/无需更新/需补充审查>
 
 ### 8.3 真实命令登记（禁止猜测）
 
-在 `docs/ai/workflows.md` 或既有开发文档维护：
+在 `AGENTS.md`、`governance.verify.json` 或既有开发文档维护：
 
 | 检查名称 | 真实命令 | 执行目录 | 所需环境 | CI 证据 | 状态 |
 |---|---|---|---|---|---|
@@ -467,10 +468,11 @@ Agent 只使用已验证条目。缺少运行环境时必须输出 BLOCKED，而
 
 - **存量老仓库**：先盘点实际托管平台和现有流水线，在原 CI 上**增量添加明确步骤**（文档链接检查、Spec/契约同步校验、已有测试与原生 Linter），不得凭空重写整个流水线。
 - **新建项目（直接使用本仓脚手架）**：[`scripts/gov`](../../scripts/gov)（`project init`）已内置开箱可用的轻量机械门禁，不依赖特定 AI 工具：
-  1. **Spec / Todo 防遗忘门禁**：`<project>/scripts/governance/check-spec-sync.py` 接入本地 `commit-msg` 与 CI（支持单端与多端按端隔离校验、`merge-base` 准确比对、`Spec-Exempt:` 显式豁免与 `ready-to-close` Todo 校验）；
-  2. **提交作者归属门禁**：`<project>/scripts/governance/check-commit-attribution.sh` 作为 `commit-msg` 最后一步与 CI 校验；
-  3. **依赖清单与治理边界保护**：`<project>/.github/CODEOWNERS` 保护依赖文件、钩子与 CI；
-  4. **代码与设计规范防偏移**：在 `<project>/.github/workflows/ai-governance.yml` 预留位直接调用各端成熟原生 Linter（Web 用 ESLint + Stylelint，Java 用 Checkstyle/ArchUnit，iOS 用 SwiftLint，Kotlin 用 Detekt），不自研跨语言正则扫描器。
+  1. **Spec / Todo 防遗忘与模块映射门禁**：`<project>/scripts/governance/check-spec-sync.py` 接入本地 `commit-msg` 与 CI（支持单端与多端按端隔离校验、可选 `specSync.moduleMappings` 模块级精准绑定、`merge-base` 准确比对、`Spec-Exempt:` 显式豁免、`--audit-exempt` 豁免热点审计，以及 `ready-to-close` Todo 校验与 `archive/` 归档跳过）；
+  2. **文档链接与 Spec 锚点防腐门禁**：`<project>/scripts/governance/check-doc-links.py` 接入 CI，校验 `AGENTS.md` 与活跃 `docs/` 内的相对链接及 `Code-Anchors` / `Test-Anchors` / `Related Spec` 可达性，防止路径静默失效；
+  3. **提交作者归属门禁**：`<project>/scripts/governance/check-commit-attribution.sh` 作为 `commit-msg` 最后一步与 CI 校验；
+  4. **依赖清单与治理边界保护**：`<project>/.github/CODEOWNERS` 保护依赖文件、钩子与 CI；
+  5. **代码与设计规范防偏移**：在 `<project>/.github/workflows/ai-governance.yml` 预留位直接调用各端成熟原生 Linter（Web 用 ESLint + Stylelint，Java 用 Checkstyle/ArchUnit，iOS 用 SwiftLint，Kotlin 用 Detekt），不自研跨语言正则扫描器。
 
 ---
 
@@ -516,9 +518,9 @@ Agent 只使用已验证条目。缺少运行环境时必须输出 BLOCKED，而
 ### 阶段 P2：最小知识导航
 
 **前置**：P1 通过。  
-**执行**：仅创建 `docs/ai/INDEX.md`；引用现有架构、规范与契约；高价值缺口再新增独立文档。  
-**交付物**：索引、一个核心模块事实表、证据引用。  
-**验收**：链接真实可访问，文档事实可追溯，未确认项未标记 REVIEWED。  
+**执行**：仅创建 `docs/overview.md` 或 `docs/specs/README.md` 最小索引；引用现有架构、规范与契约；高价值缺口再新增独立文档。
+**交付物**：索引、一个核心模块事实表、证据引用。
+**验收**：链接真实可访问（`check-doc-links.py` 通过），文档事实可追溯，未确认项保持 `observed` 而非 `active`。
 **回滚**：删除新增知识文件或回退提交，原仓库代码不受影响。
 
 ### 阶段 P3：质量与变更闭环

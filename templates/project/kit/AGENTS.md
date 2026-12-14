@@ -20,6 +20,10 @@ __APPS_ROUTING_SECTION__
 bash scripts/governance/verify.sh doctor
 bash scripts/governance/verify.sh submit --profile <name> --json
 
+# 文档路径、Spec 锚点与豁免热点巡检（Windows 环境可将 python3 替换为 python）
+python3 scripts/governance/check-doc-links.py --root .
+python3 scripts/governance/check-spec-sync.py --root . --audit-exempt
+
 # 构建 / 启动
 # <填写项目构建命令>
 
@@ -37,9 +41,10 @@ bash scripts/governance/verify.sh submit --profile <name> --json
 
 1. **先查复用，禁止绕过封装**：写业务代码前先查 `docs/architecture/tech-stack.md` 指向的 Token、二次封装组件、公共工具与三方库封装目录；有成熟开源库优先选用并登记，不自造重型轮子。
 2. **代码规范交给原生 Linter 强制拦截**：Design Token 防硬编码、禁止直引底层 UI/HTTP 库等约束统一配置在项目原生 Linter 并在 CI 执行。
-3. **行为变更必同步 Spec**：业务行为新增或变化在方案对齐、验证跑通后、提交/宣称完成前同步更新 `docs/specs/<Module>/`（跨仓公共契约需先锁契约再并行开发；启用 `commit-msg` 门禁的仓库须在同一提交或同一 PR 内带齐 Spec 更新，避免拆分提交时被钩子拦截）。仅 L0、恢复既有 Spec 的 L1 Bug、纯内部重构可用 `Spec-Exempt: <类型> | reason=<原因>` 豁免：写在提交说明里只覆盖该提交自己的改动，写在 PR 正文里覆盖整个 PR（合并后的 push 检查经 GitHub API 读取 PR 正文，不可用时只认提交说明）。`governance.config.json` 的门禁改动从下一个提交起生效。
-4. **基建先于业务**：新项目或新模块先搭好最小 Token / 组件 / 三方库封装层并跑通构建与原生 Lint，再写业务功能。
-5. **分层验证**：按 `AI-GOVERNANCE.md` §11——V1 改动快检每个任务跑，全量检查提交前跑一次，V2–V3 经 `scripts/governance/verify.sh` 异步；本项目命令见上方「常用命令」。
+3. **行为变更必同步 Spec 与归档 Todo**：业务行为新增或变化在方案对齐、验证跑通后、提交/宣称完成前同步更新 `docs/specs/<Module>/`（含 `Code-Anchors`、`Test-Anchors` 与验收反例；跨仓公共契约先锁契约再并行开发；启用 `commit-msg` 门禁的仓库须在同一提交或同一 PR 内带齐 Spec 更新）。仅 L0、恢复既有 Spec 的 L1 Bug、纯内部重构可用 `Spec-Exempt: <类型> | reason=<原因>` 豁免（提交说明覆盖该提交，PR 正文覆盖整个 PR）。核心业务域可在 `governance.config.json` 配置 `specSync.moduleMappings` 做模块级绑定；`specSync` 门禁改动从下一提交起生效。已合入的 Todo 及时移入 `docs/todos/archive/`。
+4. **文档链接与派生区边界**：`check-doc-links.py` 按当前工作树校验相对链接与 Spec 锚点（可用 `governance.config.json` 的 `docLinks` 扩展，默认跳过 `archive/`、`docs/generated/`、`docs/references/`）；易漂移的 Schema/路由等事实由脚本导出到 `docs/generated/`，不手抄进 Spec。
+5. **基建先于业务**：新项目或新模块先搭好最小 Token / 组件 / 三方库封装层并跑通构建与原生 Lint，再写业务功能。
+6. **分层验证**：按 `AI-GOVERNANCE.md` §11——V1 改动快检每个任务跑，全量检查提交前跑一次，V2–V3 经 `scripts/governance/verify.sh` 异步；本项目命令见上方「常用命令」。
 
 价值驱动测试、冲突先查证、数据安全与提交归属等公共红线以 `AI-GOVERNANCE.md` 为准；本项目更严的规则直接追加在本节。
 

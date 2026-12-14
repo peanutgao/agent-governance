@@ -37,6 +37,7 @@ done
 py_targets=(
   "$ROOT_DIR/scripts/internal/init_project_governance.py"
   "$ROOT_DIR/templates/project/kit/scripts/governance/check-spec-sync.py"
+  "$ROOT_DIR/templates/project/kit/scripts/governance/check-doc-links.py"
 )
 if [[ -f "$ROOT_DIR/scripts/internal/verify.py" ]]; then
   py_targets+=("$ROOT_DIR/scripts/internal/verify.py")
@@ -69,7 +70,7 @@ if bash "$GOV_SCRIPT" project init --target "$APP_DIR" --project-name "DemoApp" 
    grep -q "Keep existing README" "$APP_DIR/AGENTS.md" &&
    [[ -f "$APP_DIR/CLAUDE.md" && -f "$APP_DIR/.github/CODEOWNERS" && -f "$APP_DIR/AI-GOVERNANCE.md" &&
       -f "$APP_DIR/governance.verify.json" &&
-      -f "$APP_DIR/scripts/governance/check-spec-sync.py" && -f "$APP_DIR/scripts/governance/check-commit-attribution.sh" &&
+      -f "$APP_DIR/scripts/governance/check-spec-sync.py" && -f "$APP_DIR/scripts/governance/check-doc-links.py" && -f "$APP_DIR/scripts/governance/check-commit-attribution.sh" &&
       -f "$APP_DIR/scripts/governance/verify.py" && -f "$APP_DIR/scripts/governance/verify.sh" ]] &&
    bash "$GOV_SCRIPT" project sync --check --root "$WS_ROOT" --repos "demo-app" >/dev/null; then
   pass single-app-init-preserves-existing-and-sync-interop
@@ -697,6 +698,399 @@ spec_check --range HEAD~2..HEAD && fail spec-gate-commit-exempt-scoped-to-commit
 spec_check --range HEAD~1..HEAD && pass spec-gate-commit-exempt-covers-own-changes || fail spec-gate-commit-exempt-covers-own-changes
 PR_BODY='Spec-Exempt: L1-bug | reason=whole PR is a bug fix' spec_check --range HEAD~2..HEAD &&
   pass spec-gate-pr-body-exempt-covers-range || fail spec-gate-pr-body-exempt-covers-range
+
+# 7. 新增强化：moduleMappings 模块级绑定、archive/ Todo 豁免、--audit-exempt 豁免热点审计、check-doc-links.py 文档与锚点检查。
+"$PY_CMD" - "$SPEC_DIR/governance.config.json" <<'PY'
+import json, sys
+p = sys.argv[1]
+cfg = json.load(open(p, encoding="utf-8"))
+cfg.setdefault("specSync", {})["moduleMappings"] = [
+    {"source": "src/billing/**", "specs": ["docs/specs/billing", "docs/contracts"]}
+]
+open(p, "w", encoding="utf-8").write(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n")
+PY
+spec_git add governance.config.json
+spec_git commit -q -m "chore: configure billing moduleMappings"
+
+mkdir -p "$SPEC_DIR/src/billing" "$SPEC_DIR/docs/specs/billing" "$SPEC_DIR/docs/specs/other"
+printf 'export const fee = 1;\n' >"$SPEC_DIR/src/billing/fee.ts"
+printf '# Other\n' >"$SPEC_DIR/docs/specs/other/misc.md"
+spec_git add src/billing/fee.ts docs/specs/other/misc.md
+spec_check --staged && fail module-mapping-rejects-unrelated-spec || pass module-mapping-rejects-unrelated-spec
+
+# 不能在同一次提交里删掉 moduleMappings 放宽自己的门禁
+"$PY_CMD" - "$SPEC_DIR/governance.config.json" <<'PY'
+import json, sys
+p = sys.argv[1]
+cfg = json.load(open(p, encoding="utf-8"))
+cfg["specSync"]["moduleMappings"] = []
+open(p, "w", encoding="utf-8").write(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n")
+PY
+spec_git add governance.config.json
+spec_check --staged && fail module-mapping-cannot-self-weaken || pass module-mapping-cannot-self-weaken
+spec_git checkout -q HEAD -- governance.config.json
+
+printf '# Billing\n' >"$SPEC_DIR/docs/specs/billing/fee.md"
+spec_git add docs/specs/billing/fee.md
+spec_check --staged && pass module-mapping-passes-with-matching-spec || fail module-mapping-passes-with-matching-spec
+spec_git commit -q -m "feat: add billing fee with mapped spec"
+
+printf 'export const fee = 2;\n' >"$SPEC_DIR/src/billing/fee.ts"
+spec_git add src/billing/fee.ts
+spec_git commit -q -m $'fix: billing rounding\n\nSpec-Exempt: L1-bug | reason=restore rounding rule'
+spec_check --range HEAD~1..HEAD && pass module-mapping-allows-valid-exempt || fail module-mapping-allows-valid-exempt
+
+# Todo active/ vs archive/ 生命周期校验
+mkdir -p "$SPEC_DIR/docs/todos/active" "$SPEC_DIR/docs/todos/archive"
+cat >"$SPEC_DIR/docs/todos/active/task.md" <<'EOF'
+# Active Task
+- **Status**: `ready-to-close`
+- [ ] unfinished item
+EOF
+spec_git add docs/todos/active/task.md
+spec_check --staged && fail todo-active-ready-to-close-blocks || pass todo-active-ready-to-close-blocks
+spec_git reset -q HEAD -- docs/todos/active/task.md
+rm -f "$SPEC_DIR/docs/todos/active/task.md"
+
+cat >"$SPEC_DIR/docs/todos/archive/old.md" <<'EOF'
+# Archived Task
+- **Status**: `ready-to-close`
+- [ ] historical note
+EOF
+spec_git add docs/todos/archive/old.md
+spec_check --staged && pass todo-archive-skipped || fail todo-archive-skipped
+spec_git commit -q -m "docs(todos): archive historical task"
+
+# --audit-exempt 热点统计
+if "$PY_CMD" "$SPEC_DIR/scripts/governance/check-spec-sync.py" --root "$SPEC_DIR" --audit-exempt --json >"$TEST_ROOT/audit.json" &&
+   "$PY_CMD" - "$TEST_ROOT/audit.json" <<'PY'
+import json, sys
+from pathlib import Path
+
+data = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+assert data["exemptCommits"] >= 2, data
+assert data["byType"].get("L1-bug", 0) >= 2, data
+dirs = {h["directory"] for h in data["hotspots"]}
+assert "src/billing" in dirs, dirs
+PY
+then
+  pass spec-audit-exempt-reports-hotspots
+else
+  cat "$TEST_ROOT/audit.json" >&2 || true
+  fail spec-audit-exempt-reports-hotspots
+fi
+
+# check-doc-links.py：新初始化单端与多端默认通过、校验真实链接/锚点、拦断链/坏锚点、跳过 archive/
+DOC_CHECK_SINGLE="$TEST_ROOT/doc-single"
+bash "$GOV_SCRIPT" project init --target "$DOC_CHECK_SINGLE" --project-name "DocSingle" >/dev/null
+if "$PY_CMD" "$DOC_CHECK_SINGLE/scripts/governance/check-doc-links.py" --root "$DOC_CHECK_SINGLE" --json >"$TEST_ROOT/doc-single.json" &&
+   "$PY_CMD" "$MONO_DIR/scripts/governance/check-doc-links.py" --root "$MONO_DIR" --json >"$TEST_ROOT/doc-mono.json" &&
+   "$PY_CMD" - "$TEST_ROOT/doc-single.json" "$TEST_ROOT/doc-mono.json" <<'PY'
+import json, sys
+from pathlib import Path
+
+single = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+mono = json.loads(Path(sys.argv[2]).read_text(encoding="utf-8"))
+assert single["ok"] is True and single["refsChecked"] >= 8, single
+assert mono["ok"] is True and mono["refsChecked"] >= 20, mono
+PY
+then
+  pass doc-links-fresh-single-and-monorepo-pass
+else
+  cat "$TEST_ROOT/doc-single.json" >&2 || true
+  cat "$TEST_ROOT/doc-mono.json" >&2 || true
+  fail doc-links-fresh-single-and-monorepo-pass
+fi
+
+mkdir -p "$DOC_CHECK_SINGLE/src/order" "$DOC_CHECK_SINGLE/docs/specs/order" "$DOC_CHECK_SINGLE/docs/todos/archive"
+printf 'export const order = 1;\n' >"$DOC_CHECK_SINGLE/src/order/service.ts"
+printf 'export const test = 1;\n' >"$DOC_CHECK_SINGLE/src/order/service.test.ts"
+cat >"$DOC_CHECK_SINGLE/docs/specs/order/checkout.md" <<'EOF'
+# Checkout Spec
+- **Status**: `active`
+- **Code-Anchors**: `src/order/service.ts`
+- **Test-Anchors**: `src/order/service.test.ts`
+
+See [Overview](../../overview.md).
+EOF
+cat >"$DOC_CHECK_SINGLE/docs/todos/archive/old-link.md" <<'EOF'
+# Old Todo
+See [Deleted](../../deleted-file.md).
+EOF
+"$PY_CMD" "$DOC_CHECK_SINGLE/scripts/governance/check-doc-links.py" --root "$DOC_CHECK_SINGLE" >/dev/null &&
+  pass doc-links-valid-anchors-and-archive-skip || fail doc-links-valid-anchors-and-archive-skip
+
+cat >>"$DOC_CHECK_SINGLE/docs/specs/order/checkout.md" <<'EOF'
+- **Code-Anchors**: `src/order/missing.ts`
+See [Broken](../../does-not-exist.md).
+EOF
+if ! "$PY_CMD" "$DOC_CHECK_SINGLE/scripts/governance/check-doc-links.py" --root "$DOC_CHECK_SINGLE" >"$TEST_ROOT/doc-broken.out" 2>&1 &&
+   grep -q 'src/order/missing.ts' "$TEST_ROOT/doc-broken.out" &&
+   grep -q 'does-not-exist.md' "$TEST_ROOT/doc-broken.out" &&
+   "$PY_CMD" "$DOC_CHECK_SINGLE/scripts/governance/check-doc-links.py" --root "$DOC_CHECK_SINGLE" --list >"$TEST_ROOT/doc-list.out" 2>&1 &&
+   grep -q 'MISSING' "$TEST_ROOT/doc-list.out"; then
+  pass doc-links-catches-broken-link-and-anchor
+else
+  cat "$TEST_ROOT/doc-broken.out" >&2 || true
+  fail doc-links-catches-broken-link-and-anchor
+fi
+
+# 8. 对抗边界回归：占位符防误跳、复杂 Markdown/锚点语法、派生/三方/node_modules 跳过、软链、Monorepo 遮蔽、畸形配置、合并提交绕过、删除+豁免混用、首推自禁用。
+ADV_DOC="$TEST_ROOT/adv-doc"
+bash "$GOV_SCRIPT" project init --target "$ADV_DOC" --project-name "AdvDoc" --apps "apps/web" >/dev/null
+mkdir -p "$ADV_DOC/src/app/(auth)" "$ADV_DOC/src/pkg" "$ADV_DOC/src/order/__tests__" \
+  "$ADV_DOC/docs/references" "$ADV_DOC/docs/generated" "$ADV_DOC/docs/node_modules/fake-pkg" \
+  "$ADV_DOC/docs/specs/order" "$ADV_DOC/apps/web/src" "$ADV_DOC/apps/web/custom-specs"
+printf 'export default 1;\n' >"$ADV_DOC/src/app/(auth)/page.tsx"
+printf 'x = 1\n' >"$ADV_DOC/src/pkg/__init__.py"
+printf 'test\n' >"$ADV_DOC/src/order/__tests__/ok.test.ts"
+printf 'root\n' >"$ADV_DOC/src/index.ts"
+printf 'See [Charges](./api/charges.md).\n' >"$ADV_DOC/docs/references/stripe-llms.md"
+printf 'See [Generated](./raw.sql).\n' >"$ADV_DOC/docs/generated/schema.md"
+printf 'See [Contributing](CONTRIBUTING.md).\n' >"$ADV_DOC/docs/node_modules/fake-pkg/README.md"
+
+cat >"$ADV_DOC/docs/c#-guide.md" <<'EOF'
+# C# Guide
+EOF
+cat >"$ADV_DOC/docs/specs/order/rich.md" <<'EOF'
+# Rich Valid Spec
+- **Status**: `active`
+- **Code-Anchors:** `src/pkg/__init__.py, src/app/(auth)/page.tsx`（核心入口 `calculateFee`） (calls `calculateFee()`)
+- **Test-Anchors**: `/src/order/__tests__/ok.test.ts:1:1`, `src/pkg/__init__.py::fn`, `UNVERIFIED`
+- **Related Spec**: `../../overview.md`, [Index](../README.md "Spec Index")
+
+See [Auth](../../../src/app/(auth)/page.tsx "Auth Page"), [C#](../../c%23-guide.md#intro), and ``a`b [fake](not-real-inline.md)``.
+See [Deep Link](myapp://auth/callback), [WS](wss://api.example.com/ws), and press [Enter](or click Submit).
+See [![badge](https://img.shields.io/badge.svg)](../../overview.md).
+
+[^1]: Footnote explaining why idempotency keys expire after 24h.
+[Note]: Do not bypass the billing wrapper.
+[P0]: Fix rounding edge case before release.
+
+````markdown
+```python
+[inside-fence](not-real-fence.md)
+```
+````
+EOF
+
+# 仅在真正支持符号链接的 POSIX 环境下测试仓外软链、archive 软链与循环软链（Windows MSYS2 的 ln -s 会退化为普通文件复制）。
+OUTSIDE_MD="$TEST_ROOT/outside-doc.md"
+printf 'See [Nope](definitely-missing.md).\n' >"$OUTSIDE_MD"
+mkdir -p "$ADV_DOC/docs/todos/archive"
+printf 'See [ArchivedMissing](missing-archived.md).\n' >"$ADV_DOC/docs/todos/archive/old.md"
+case "$(uname -s)" in
+  MINGW*|MSYS*|CYGWIN*) ;;
+  *)
+    ln -s "$OUTSIDE_MD" "$ADV_DOC/docs/external-link.md" 2>/dev/null || true
+    [[ -L "$ADV_DOC/docs/external-link.md" ]] || rm -f "$ADV_DOC/docs/external-link.md"
+    ln -s "$ADV_DOC/docs/todos/archive/old.md" "$ADV_DOC/docs/archived-symlink.md" 2>/dev/null || true
+    [[ -L "$ADV_DOC/docs/archived-symlink.md" ]] || rm -f "$ADV_DOC/docs/archived-symlink.md"
+    ln -s "loop-b.md" "$ADV_DOC/docs/loop-a.md" 2>/dev/null || true
+    ln -s "loop-a.md" "$ADV_DOC/docs/loop-b.md" 2>/dev/null || true
+    [[ -L "$ADV_DOC/docs/loop-a.md" && -L "$ADV_DOC/docs/loop-b.md" ]] || rm -f "$ADV_DOC/docs/loop-a.md" "$ADV_DOC/docs/loop-b.md"
+    ;;
+esac
+
+if "$PY_CMD" "$ADV_DOC/scripts/governance/check-doc-links.py" --root "$ADV_DOC" >"$TEST_ROOT/adv-doc-ok.out" 2>&1; then
+  pass doc-links-adversarial-valid-syntax-and-ignores
+else
+  cat "$TEST_ROOT/adv-doc-ok.out" >&2 || true
+  fail doc-links-adversarial-valid-syntax-and-ignores
+fi
+
+# 单层 ignoreGlobs（legacy/*.md）不得误剪子目录 legacy/sub/active.md；同时校验 [...slug] 捕获与循环软链不崩 traceback
+mkdir -p "$ADV_DOC/docs/specs/legacy/sub"
+printf 'See [IgnoredTop](top-missing.md).\n' >"$ADV_DOC/docs/specs/legacy/top.md"
+printf 'See [MustCatchSub](sub-missing.md).\n' >"$ADV_DOC/docs/specs/legacy/sub/active.md"
+"$PY_CMD" - "$ADV_DOC/governance.config.json" <<'PY'
+import json, sys
+p = sys.argv[1]
+cfg = json.load(open(p, encoding="utf-8"))
+cfg["apps"][0]["specRoots"] = ["apps/web/custom-specs"]
+cfg["docLinks"] = {"extraFiles": [], "ignoreGlobs": ["docs/specs/legacy/*.md"]}
+open(p, "w", encoding="utf-8").write(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n")
+PY
+cat >"$ADV_DOC/apps/web/custom-specs/web.md" <<'EOF'
+# Web Spec
+- **Code-Anchors:** `src/bold-colon-missing.ts`
+- **Code-Anchors**: `src/index.ts`, src/missing-unbackticked.ts, `src/app/docs/[...slug]/DELETED_PAGE.tsx`
+- **Test-Anchors**: `src/order/__tests__/DELETED.test.ts`, `src/routes/$id.tsx`, `src/routes/{id}.tsx`
+
+See [Angle](<../../docs/DELETED ANGLE.md>) and [![badge](https://img.shields.io/badge.svg)](../../docs/DELETED_BADGE.md).
+[ref-spec]: ../../docs/DELETED_REF.md
+EOF
+if ! "$PY_CMD" "$ADV_DOC/scripts/governance/check-doc-links.py" --root "$ADV_DOC" >"$TEST_ROOT/adv-doc-fail.out" 2>&1 &&
+   ! grep -q 'Traceback' "$TEST_ROOT/adv-doc-fail.out" &&
+   ! grep -q 'top-missing.md' "$TEST_ROOT/adv-doc-fail.out" &&
+   grep -q 'sub-missing.md' "$TEST_ROOT/adv-doc-fail.out" &&
+   grep -q 'src/bold-colon-missing.ts' "$TEST_ROOT/adv-doc-fail.out" &&
+   grep -q 'src/index.ts' "$TEST_ROOT/adv-doc-fail.out" &&
+   grep -q 'src/missing-unbackticked.ts' "$TEST_ROOT/adv-doc-fail.out" &&
+   grep -q 'DELETED_PAGE.tsx' "$TEST_ROOT/adv-doc-fail.out" &&
+   grep -q 'DELETED.test.ts' "$TEST_ROOT/adv-doc-fail.out" &&
+   grep -q '\$id.tsx' "$TEST_ROOT/adv-doc-fail.out" &&
+   grep -q '{id}.tsx' "$TEST_ROOT/adv-doc-fail.out" &&
+   grep -q 'DELETED ANGLE.md' "$TEST_ROOT/adv-doc-fail.out" &&
+   grep -q 'DELETED_BADGE.md' "$TEST_ROOT/adv-doc-fail.out" &&
+   grep -q 'DELETED_REF.md' "$TEST_ROOT/adv-doc-fail.out"; then
+  pass doc-links-catches-dunder-special-nested-ref-and-shadowing
+else
+  cat "$TEST_ROOT/adv-doc-fail.out" >&2 || true
+  fail doc-links-catches-dunder-special-nested-ref-and-shadowing
+fi
+
+# 畸形 docLinks 配置失败关闭（退出 2，无 traceback）
+printf '{"docLinks":{"ignoreGlobs":"docs/**"}}\n' >"$ADV_DOC/governance.config.json"
+set +e
+"$PY_CMD" "$ADV_DOC/scripts/governance/check-doc-links.py" --root "$ADV_DOC" >"$TEST_ROOT/adv-doc-badcfg.out" 2>&1
+bad_doc_rc=$?
+set -e
+if [[ "$bad_doc_rc" -eq 2 ]] && ! grep -q 'Traceback' "$TEST_ROOT/adv-doc-badcfg.out"; then
+  pass doc-links-rejects-malformed-config-cleanly
+else
+  cat "$TEST_ROOT/adv-doc-badcfg.out" >&2 || true
+  fail doc-links-rejects-malformed-config-cleanly "rc=$bad_doc_rc"
+fi
+
+# check-spec-sync.py 对抗回归：sourceRoots 外映射、显式 README.md 目标、Todo 模板 ready-to-close、正文提及 ready-to-close 不误报、删除+豁免混用、合并提交夹带修改、首推自禁用、Monorepo 审计口径、畸形配置/range
+ADV_SPEC="$TEST_ROOT/adv-spec"
+bash "$GOV_SCRIPT" project init --target "$ADV_SPEC" --project-name "AdvSpec" --apps "apps/web" >/dev/null
+adv_git() { git -C "$ADV_SPEC" -c core.hooksPath=/dev/null "$@"; }
+adv_check() { "$PY_CMD" "$ADV_SPEC/scripts/governance/check-spec-sync.py" --root "$ADV_SPEC" "$@" >/dev/null 2>&1; }
+"$PY_CMD" - "$ADV_SPEC/governance.config.json" <<'PY'
+import json, sys
+p = sys.argv[1]
+cfg = json.load(open(p, encoding="utf-8"))
+cfg["specSync"]["moduleMappings"] = [
+    {"source": "services/pay/**", "specs": ["docs/specs/pay/README.md"]},
+    {"source": "src/billing/**", "specs": ["docs/specs/billing"]}
+]
+open(p, "w", encoding="utf-8").write(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n")
+PY
+git -C "$ADV_SPEC" init -q -b main
+adv_git config user.name "Alice Dev"
+adv_git config user.email "alice@example.com"
+mkdir -p "$ADV_SPEC/src/billing" "$ADV_SPEC/docs/specs/billing" "$ADV_SPEC/docs/specs/pay" "$ADV_SPEC/services/pay" "$ADV_SPEC/apps/web/specs"
+printf 'export const old = 1;\n' >"$ADV_SPEC/src/billing/old.ts"
+printf 'export const keep = 1;\n' >"$ADV_SPEC/src/billing/keep.ts"
+printf '# Old\n' >"$ADV_SPEC/docs/specs/billing/old.md"
+printf '# Pay\n' >"$ADV_SPEC/docs/specs/pay/README.md"
+adv_git add -A
+adv_git commit -q -m "chore: init"
+
+# 1) moduleMappings 超出默认 sourceRoots 依然拦截；显式映射到 README.md 更新后放行
+printf 'package pay\n' >"$ADV_SPEC/services/pay/charge.go"
+adv_git add services/pay/charge.go
+adv_check --staged && fail module-mapping-outside-source-roots-enforced || pass module-mapping-outside-source-roots-enforced
+printf 'Updated pay rules\n' >>"$ADV_SPEC/docs/specs/pay/README.md"
+adv_git add docs/specs/pay/README.md
+adv_check --staged && pass module-mapping-explicit-readme-target-passes || fail module-mapping-explicit-readme-target-passes
+adv_git commit -q -m "feat: add pay service with README spec"
+
+# 2) Todo 模板勾选完改 ready-to-close 不自死锁；in-progress 正文提及 ready-to-close 不误报
+sed -e 's/in-progress/ready-to-close/' -e 's/- \[ \]/- [x]/g' "$ADV_SPEC/docs/todos/_template.md" >"$ADV_SPEC/docs/todos/real.md"
+adv_git add docs/todos/real.md
+adv_check --staged && pass todo-template-ready-to-close-no-deadlock || fail todo-template-ready-to-close-no-deadlock
+cat >"$ADV_SPEC/docs/todos/prose.md" <<'EOF'
+# WIP
+- **Status**: `in-progress`
+Note: change to `Status: ready-to-close` when finished.
+- [ ] still working
+EOF
+adv_git add docs/todos/prose.md
+adv_check --staged && pass todo-prose-ready-to-close-no-false-positive || fail todo-prose-ready-to-close-no-false-positive
+adv_git reset -q HEAD -- docs/todos/real.md docs/todos/prose.md
+rm -f "$ADV_SPEC/docs/todos/real.md" "$ADV_SPEC/docs/todos/prose.md"
+
+# 3) 删除旧功能+Spec 与同域另一文件走 Commit Spec-Exempt 混在同一 PR 必须通过
+base_del="$(adv_git rev-parse HEAD)"
+adv_git rm -q src/billing/old.ts docs/specs/billing/old.md
+adv_git commit -q -m "feat: remove old billing flow"
+printf 'export const keep = 2;\n' >"$ADV_SPEC/src/billing/keep.ts"
+adv_git add src/billing/keep.ts
+adv_git commit -q -m $'fix: rounding\n\nSpec-Exempt: L1-bug | reason=restore rounding'
+adv_check --range "${base_del}..HEAD" && pass spec-delete-plus-commit-exempt-passes || fail spec-delete-plus-commit-exempt-passes
+
+# 4) 合并提交夹带修改已豁免文件不得绕过门禁
+base_merge="$(adv_git rev-parse HEAD)"
+adv_git checkout -q -b side-exempt
+printf 'export const keep = 3;\n' >"$ADV_SPEC/src/billing/keep.ts"
+adv_git add src/billing/keep.ts
+adv_git commit -q -m $'fix: side fix\n\nSpec-Exempt: L1-bug | reason=side fix'
+adv_git checkout -q main
+printf 'export const keep = 4;\n' >"$ADV_SPEC/src/billing/keep.ts"
+adv_git add src/billing/keep.ts
+adv_git commit -q -m $'fix: main fix\n\nSpec-Exempt: L1-bug | reason=main fix'
+adv_git merge --no-ff --no-commit side-exempt >/dev/null 2>&1 || true
+printf 'export const keep = 999;\n' >"$ADV_SPEC/src/billing/keep.ts"
+adv_git add src/billing/keep.ts
+adv_git commit -q -m "Merge side-exempt with unexempted edit"
+adv_check --range "${base_merge}..HEAD" && fail merge-commit-edit-cannot-inherit-exempt || pass merge-commit-edit-cannot-inherit-exempt
+
+# 5) Monorepo --audit-exempt：排除 apps/web/specs/*.json，文件名不误报为目录，含说明 note
+printf '{"openapi":"3.1.0"}\n' >"$ADV_SPEC/apps/web/specs/openapi.json"
+printf 'export const web = 1;\n' >"$ADV_SPEC/apps/web/index.ts"
+adv_git add apps/web/specs/openapi.json apps/web/index.ts
+adv_git commit -q -m $'fix: web entry\n\nSpec-Exempt: L1-bug | reason=entry fix'
+if "$PY_CMD" "$ADV_SPEC/scripts/governance/check-spec-sync.py" --root "$ADV_SPEC" --audit-exempt --json >"$TEST_ROOT/adv-audit.json" &&
+   "$PY_CMD" - "$TEST_ROOT/adv-audit.json" <<'PY'
+import json, sys
+from pathlib import Path
+data = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+dirs = {h["directory"] for h in data["hotspots"]}
+assert "apps/web" in dirs, dirs
+assert "apps/web/index.ts" not in dirs, dirs
+assert "apps/web/specs" not in dirs, dirs
+assert "PR" in data.get("note", ""), data
+PY
+then
+  pass audit-exempt-monorepo-bucket-and-spec-exclusion
+else
+  cat "$TEST_ROOT/adv-audit.json" >&2 || true
+  fail audit-exempt-monorepo-bucket-and-spec-exclusion
+fi
+
+# 6) 首推接入治理时，同推送后续提交不得自关 enabled=false 绕过门禁
+ADOPT_DIR="$TEST_ROOT/adopt-bypass"
+mkdir -p "$ADOPT_DIR/src"
+git -C "$ADOPT_DIR" init -q -b main
+git -C "$ADOPT_DIR" config user.name "Alice Dev"
+git -C "$ADOPT_DIR" config user.email "alice@example.com"
+printf 'export const pre = 1;\n' >"$ADOPT_DIR/src/pre.ts"
+git -C "$ADOPT_DIR" add -A
+git -C "$ADOPT_DIR" commit -q -m "feat: pre-governance"
+pre_sha="$(git -C "$ADOPT_DIR" rev-parse HEAD)"
+bash "$GOV_SCRIPT" project init --target "$ADOPT_DIR" --project-name "Adopt" >/dev/null
+git -C "$ADOPT_DIR" add -A
+git -C "$ADOPT_DIR" commit -q -m "chore: adopt governance"
+"$PY_CMD" - "$ADOPT_DIR/governance.config.json" <<'PY'
+import json, sys
+p = sys.argv[1]
+cfg = json.load(open(p, encoding="utf-8"))
+cfg["specSync"]["enabled"] = False
+open(p, "w", encoding="utf-8").write(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n")
+PY
+printf 'export const evil = 1;\n' >"$ADOPT_DIR/src/evil.ts"
+git -C "$ADOPT_DIR" add -A
+git -C "$ADOPT_DIR" commit -q -m "feat: disable gate in same first push"
+if "$PY_CMD" "$ADOPT_DIR/scripts/governance/check-spec-sync.py" --root "$ADOPT_DIR" --range "${pre_sha}..HEAD" >/dev/null 2>&1; then
+  fail first-push-cannot-self-disable-governance
+else
+  pass first-push-cannot-self-disable-governance
+fi
+
+# 7) 畸形 --range 与非对象 JSON 干净退出 2
+set +e
+"$PY_CMD" "$ADV_SPEC/scripts/governance/check-spec-sync.py" --root "$ADV_SPEC" --range "HEAD" >"$TEST_ROOT/bad-range.out" 2>&1
+bad_range_rc=$?
+set -e
+if [[ "$bad_range_rc" -eq 2 ]] && ! grep -q 'Traceback' "$TEST_ROOT/bad-range.out"; then
+  pass spec-sync-rejects-bad-range-cleanly
+else
+  cat "$TEST_ROOT/bad-range.out" >&2 || true
+  fail spec-sync-rejects-bad-range-cleanly "rc=$bad_range_rc"
+fi
 
 if (( failures > 0 )); then
   printf '%d init-project-governance test(s) failed.\n' "$failures" >&2

@@ -54,23 +54,63 @@ repo="$(make_fixture valid-repo)"
 printf '主规则见 `global/AGENTS.md`、脚本见 `scripts/gov`，说明见 [指南](onboarding.md#section)。\n' >"$repo/AGENTS.md"
 printf '正文见 `references/full-flow.md`。\n' >"$repo/skills/local/ai-change-flow/SKILL.md"
 if bash "$repo/scripts/gov" check paths >"$TEST_ROOT/valid-repo.out" 2>&1 &&
-  grep -Eq '规则内 [4-9]|[1-9][0-9]+ 条仓内路径引用全部可达' "$TEST_ROOT/valid-repo.out"; then
+  grep -Eq '规则内 ([4-9]|[1-9][0-9]+) 条仓内路径引用全部可达' "$TEST_ROOT/valid-repo.out"; then
   report valid-repo-paths-pass 1
 else
   cat "$TEST_ROOT/valid-repo.out" >&2 || true
   report valid-repo-paths-pass 0
 fi
 
-# 3. 仓内不存在的相对路径与断链必须被拦下。
+# 2.5 docs/ 围栏代码、archive/ 跳过、?query 链接与下游路径示例不得误报。
+mkdir -p "$repo/docs/specs/demo" "$repo/docs/todos/archive"
+cat >"$repo/docs/specs/demo/spec.md" <<'EOF'
+# Demo Spec
+- **Code-Anchors**: `global/AGENTS.md:1` (entry)
+- **Related Spec**: `./spec.md`
+
+See [Self](spec.md?raw=1) and downstream `scripts/governance/verify.sh`.
+
+```ts
+handlers[key](payload);
+// [Example](does-not-exist-in-fence.md)
+```
+EOF
+cat >"$repo/docs/todos/archive/old.md" <<'EOF'
+# Archived
+See [Deleted](../../deleted-old.md).
+- **Related Spec**: `docs/specs/deleted-spec.md`
+EOF
+if bash "$repo/scripts/gov" check paths >"$TEST_ROOT/valid-docs.out" 2>&1; then
+  report docs-fence-archive-query-pass 1
+else
+  cat "$TEST_ROOT/valid-docs.out" >&2 || true
+  report docs-fence-archive-query-pass 0
+fi
+
+# 3. 仓内不存在的相对路径、断链、坏锚点与越界逃逸（含 docs/specs 与 docs/guides）必须被拦下。
 repo="$(make_fixture missing-repo)"
+mkdir -p "$repo/docs/specs" "$repo/docs/guides"
 printf '过时引用 `global/ai-change-implementation-prompt.md` 与 [坏链](does-not-exist.md)。\n' >"$repo/AGENTS.md"
 printf '正文见 `references/missing-flow.md`。\n' >"$repo/skills/local/ai-change-flow/SKILL.md"
+cat >"$repo/docs/specs/README.md" <<'EOF'
+- **Code-Anchors**: `global/AGENTS.md`（注释1）, `docs/specs/TOTALLY_MISSING.py`, `global/AGENTS.md`（注释2）
+- **Related Spec**: `docs/specs/missing-anchor.md`
+规格坏链 [不存在](missing-spec.md "Title") 与越界 [Escape](../../../../../../../../etc/hosts) 与下游示例 `scripts/governance/verify.sh`。
+EOF
+printf '指南坏链 [不存在](../missing-guide-target.md) 与下游示例 `.github/copilot-instructions.md`。\n' >"$repo/docs/guides/guide.md"
 if bash "$repo/scripts/gov" check paths >"$TEST_ROOT/missing-repo.out" 2>&1; then
   report missing-repo-paths-fail 0
 else
   if grep -q 'global/ai-change-implementation-prompt.md' "$TEST_ROOT/missing-repo.out" &&
     grep -q 'does-not-exist.md' "$TEST_ROOT/missing-repo.out" &&
-    grep -q 'references/missing-flow.md' "$TEST_ROOT/missing-repo.out"; then
+    grep -q 'references/missing-flow.md' "$TEST_ROOT/missing-repo.out" &&
+    grep -q 'TOTALLY_MISSING.py' "$TEST_ROOT/missing-repo.out" &&
+    grep -q 'missing-spec.md' "$TEST_ROOT/missing-repo.out" &&
+    grep -q 'missing-anchor.md' "$TEST_ROOT/missing-repo.out" &&
+    grep -q '/etc/hosts' "$TEST_ROOT/missing-repo.out" &&
+    grep -q 'missing-guide-target.md' "$TEST_ROOT/missing-repo.out" &&
+    ! grep -q 'scripts/governance/verify.sh' "$TEST_ROOT/missing-repo.out" &&
+    ! grep -q 'copilot-instructions.md' "$TEST_ROOT/missing-repo.out"; then
     report missing-repo-paths-fail 1
   else
     cat "$TEST_ROOT/missing-repo.out" >&2

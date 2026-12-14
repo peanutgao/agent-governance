@@ -119,8 +119,8 @@
 
 ## 8. Spec 与 ADR 目录与同步约定
 
-- 默认组织在 `docs/specs/README.md` + `docs/specs/<Module>/<spec>.md`、`docs/todos/`、`docs/adr/README.md` + `docs/adr/<Module>/<adr>.md`；既有仓已使用 `specs/` + `plans/` 等价目录时沿用，不建第二套真源。
-- `README.md` 仅作导航索引；Spec 记录已确认的当前业务行为、边界、失败行为与验收条件；ADR 记录需要长期保留的架构/合同决策与理由（不写易变业务取值）。Todo / Plan / brainstorm / 审计记录不能替代正式 Spec 或 Accepted ADR。
+- 默认组织在 `docs/specs/README.md` + `docs/specs/<Module>/<spec>.md`、`docs/todos/`（完结合入后移入 `docs/todos/archive/`）、`docs/adr/README.md` + `docs/adr/<Module>/<adr>.md`；既有仓已使用 `specs/` + `plans/` 等价目录时沿用，不建第二套真源。可脚本导出的结构事实（Schema、路由表等）按需放 `docs/generated/`，外部依赖速查按需放 `docs/references/`。
+- `README.md` 仅作导航索引；Spec 记录已确认的当前业务行为、不变量、源码/测试锚点、失败行为与验收反例（状态：`observed`/`draft`/`active`/`stale`/`deprecated`，`active` 即已批准生效）；ADR 记录需要长期保留的架构/合同决策与理由（不写易变业务取值）。Todo / Plan / brainstorm / 审计记录不能替代正式 Spec 或 Accepted ADR。
 - **同步时机**：业务行为变化在方案对齐、代码验证跑通后、宣称完成前一次性同步对应模块 Spec 与索引（避免未定型的早期草稿锁死设计；仅多人并行或跨仓公共契约需先锁契约再开发）。恢复既有 Spec 的简单 Bug 不新建 Spec；普通实现不默认建 ADR。
 - 文档是否入 Git 属项目发布策略（声明仅本机维护并用 `.gitignore` 忽略时，不新增提交入 Git；注意 `.gitignore` 不会自动取消已被 Git 跟踪的历史文件）。
 

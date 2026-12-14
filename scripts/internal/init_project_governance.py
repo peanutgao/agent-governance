@@ -274,7 +274,10 @@ def render_app_files(project_name: str, app_root: str) -> Dict[str, bytes]:
     )
     spec_readme = (
         f"# {app_root} — 本端专属 Spec 索引\n\n"
-        f"跨端共享规则写在顶层 `{up}docs/specs/` 与 `{up}docs/contracts/`；本目录只记录 `{app_root}` 端内特有行为与验收条件。\n"
+        f"跨端共享规则写在顶层 `{up}docs/specs/` 与 `{up}docs/contracts/`；本目录只记录 `{app_root}` 端内特有行为、锚点与验收反例（模板见 `{up}docs/specs/_template.md`）。\n\n"
+        f"| 模块 | 文档路径 | 状态 | 范围摘要 |\n"
+        f"| --- | --- | --- | --- |\n"
+        f"| _示例模块_ | `{app_root}/docs/specs/<Module>/<feature>.md` | `draft` | _一句话说明端内业务范围_ |\n"
     )
     return {
         f"{app_root}/AGENTS.md": to_lf(agents_md.encode("utf-8")),

@@ -13,6 +13,7 @@ set -euo pipefail
 _self="${BASH_SOURCE[0]:-}"
 [[ -f "$_self" ]] || _self="$0"
 REPO_DIR="$(cd "$(dirname "$_self")/../.." && pwd)"
+REPO_DIR_PHYS="$(cd "$REPO_DIR" && pwd -P)"
 cd "$REPO_DIR"
 
 # 被检查的规则与文档源（默认静态模式）。
@@ -31,6 +32,7 @@ REPO_RULE_FILES=(
   skills/local/ys-project-governance/references/project-layouts.md
   skills/local/ys-project-governance/references/legacy-project-cleanup.md
   skills/local/ys-project-governance/references/cross-repo-handoff.md
+  skills/local/ys-doc-gardening/SKILL.md
 )
 
 # 检查本机已分发路径（--installed 模式）的规则源。
@@ -42,6 +44,7 @@ INSTALLED_RULE_FILES=(
   skills/README.md
   skills/local/ai-change-flow/SKILL.md
   skills/local/ys-project-governance/SKILL.md
+  skills/local/ys-doc-gardening/SKILL.md
 )
 
 # --installed 模式下的豁免路径（非本仓受管副本、历史退役说明或按需创建的状态目录）。
@@ -104,12 +107,155 @@ strip_trailing_punct() {
   printf '%s' "$val"
 }
 
+# 过滤围栏代码块（遵循 CommonMark：<=3 缩进、结束围栏后仅空白；不用 {m,n} 以兼容旧版 mawk）。
+strip_fenced_code() {
+  awk '
+    BEGIN { fence = ""; flen = 0 }
+    {
+      sub(/\r$/, "")
+      if (fence != "") {
+        if ($0 ~ /^[ ]?[ ]?[ ]?(```+|~~~+)[ \t]*$/) {
+          s = $0
+          gsub(/^[ ]+|[ \t]+$/, "", s)
+          if (substr(s, 1, 1) == fence && length(s) >= flen) {
+            fence = ""; flen = 0
+          }
+        }
+        next
+      }
+      if ($0 ~ /^[ ]?[ ]?[ ]?(```+|~~~+)/) {
+        s = $0
+        sub(/^[ ]?[ ]?[ ]?/, "", s)
+        ch = substr(s, 1, 1)
+        n = 0
+        while (substr(s, n + 1, 1) == ch) n++
+        rest = substr(s, n + 1)
+        if (!(ch == "`" && index(rest, "`") > 0)) {
+          fence = ch; flen = n
+          next
+        }
+      }
+      print
+    }
+  ' "$1"
+}
+
+# 校验相对路径目标确实位于 $REPO_DIR 之内且存在（防止 ../../../../etc/hosts 逃逸误判为存在）。
+path_exists_within_repo() {
+  local target="$1"
+  [[ -e "$target" ]] || return 1
+  local dir_part base_part abs_dir
+  if [[ -d "$target" ]]; then
+    abs_dir="$(cd "$target" 2>/dev/null && pwd -P)" || return 1
+    [[ "$abs_dir" == "$REPO_DIR_PHYS" || "$abs_dir" == "$REPO_DIR_PHYS"/* ]]
+    return $?
+  fi
+  dir_part="$(dirname "$target")"
+  base_part="$(basename "$target")"
+  abs_dir="$(cd "$dir_part" 2>/dev/null && pwd -P)" || return 1
+  [[ "$abs_dir" == "$REPO_DIR_PHYS" || "$abs_dir" == "$REPO_DIR_PHYS"/* ]] || return 1
+  [[ -e "$abs_dir/$base_part" ]]
+}
+
 failures=0
 checked=0
 declare -a missing=()
 
+check_markdown_links() {
+  local rule="$1"
+  local rule_dir raw cleaned resolved
+  rule_dir="$(dirname "$rule")"
+  while IFS= read -r raw; do
+    [[ -n "$raw" ]] || continue
+    cleaned="${raw#](}"
+    cleaned="${cleaned%)}"
+    cleaned="${cleaned%%[[:space:]]*}"
+    cleaned="${cleaned%%#*}"
+    cleaned="${cleaned%%\?*}"
+    [[ -n "$cleaned" ]] || continue
+    case "$cleaned" in
+      http://*|https://*|mailto:*|tel:*|data:*|/*|*'<'*|*'>'*|*'*'*|*'...'*) continue ;;
+    esac
+    resolved="$rule_dir/$cleaned"
+    checked=$((checked + 1))
+    if [[ "$list_only" == 1 ]]; then
+      printf '%-52s %s -> %s\n' "$rule" "$cleaned" "$resolved"
+      continue
+    fi
+    if ! path_exists_within_repo "$resolved"; then
+      missing+=("$rule → $cleaned")
+      failures=$((failures + 1))
+    fi
+  done < <(
+    strip_fenced_code "$rule" |
+      sed -E 's/`[^`]+`//g' |
+      grep -oE '\]\([^)]+\)' 2>/dev/null |
+      LC_ALL=C sort -u || true
+  )
+}
+
+check_doc_anchors() {
+  local rule="$1"
+  local rule_dir tok cleaned resolved
+  rule_dir="$(dirname "$rule")"
+  while IFS= read -r tok; do
+    [[ -n "$tok" ]] || continue
+    cleaned="${tok%%#*}"
+    cleaned="${cleaned%%\?*}"
+    cleaned="${cleaned%%::*}"
+    # 剥离 :line、:line:col、:line-line 后缀（排除单字符盘符）
+    cleaned="$(printf '%s' "$cleaned" | sed -E 's/:[0-9]+(:[0-9]+|-[0-9]+)?$//')"
+    case "$cleaned" in
+      ''|'-'|none|NONE|n/a|N/A|unverified|UNVERIFIED|无|暂无|待补|待补充|待填写|http://*|https://*|*'*'*|*'<'*|*'>'*|*'...'*) continue ;;
+    esac
+    if [[ "$cleaned" == ./* || "$cleaned" == ../* ]]; then
+      resolved="$rule_dir/$cleaned"
+    else
+      resolved="${cleaned#/}"
+    fi
+    checked=$((checked + 1))
+    if [[ "$list_only" == 1 ]]; then
+      printf '%-52s %s -> %s\n' "$rule" "$tok" "$resolved"
+      continue
+    fi
+    if ! path_exists_within_repo "$resolved"; then
+      missing+=("$rule → $tok")
+      failures=$((failures + 1))
+    fi
+  done < <(
+    strip_fenced_code "$rule" | awk '
+      {
+        lc = tolower($0)
+        if (lc !~ /^[ \t]*([-*][ \t]*)?(\*\*)?(code-anchors|test-anchors|related[ \t]+spec|related-spec)[ \t]*((\*\*)?[ \t]*(:|：)|(:|：)[ \t]*\*\*)/) next
+        rhs = $0
+        sub(/^[ \t]*([-*][ \t]*)?(\*\*)?[A-Za-z -]+(\*\*)?[ \t]*(:|：)[ \t]*(\*\*)?[ \t]*/, "", rhs)
+        gsub(/\[[^]]*\]\([^)]*\)/, "", rhs)
+        # 非贪婪剥离每个中文括号注释（避免贪婪 .* 吞掉两个注释中间的锚点，且不依赖多字节字符类）。
+        while ((p1 = index(rhs, "（")) > 0) {
+          rest = substr(rhs, p1 + length("（"))
+          p2 = index(rest, "）")
+          if (p2 == 0) break
+          rhs = substr(rhs, 1, p1 - 1) substr(rest, p2 + length("）"))
+        }
+        # 剥离独立英文括号注释（保留路径片段如 (auth)/page.tsx）。
+        gsub(/(^|[ \t])\([^)]*\)/, " ", rhs)
+        gsub(/，/, ",", rhs)
+        gsub(/、/, ",", rhs)
+        gsub(/；/, ",", rhs)
+        gsub(/;/, ",", rhs)
+        n = split(rhs, arr, ",")
+        for (i = 1; i <= n; i++) {
+          t = arr[i]
+          gsub(/^[ \t`]+|[ \t`]+$/, "", t)
+          if (t != "") print t
+        }
+      }
+    '
+  )
+}
+
 check_repo_paths() {
-  local rule raw cleaned resolved rule_dir
+  local rule raw cleaned resolved rule_dir doc_file
   for rule in "${REPO_RULE_FILES[@]}"; do
     [[ -f "$rule" ]] || continue
     rule_dir="$(dirname "$rule")"
@@ -137,7 +283,7 @@ check_repo_paths() {
         continue
       fi
 
-      if [[ ! -e "$resolved" ]]; then
+      if ! path_exists_within_repo "$resolved"; then
         missing+=("$rule → $cleaned")
         failures=$((failures + 1))
       fi
@@ -154,29 +300,20 @@ check_repo_paths() {
       } | LC_ALL=C sort -u
     )
 
-    # 3. Markdown 相对链接 [text](target)（排除 http/https/mailto/#anchor）
-    while IFS= read -r raw; do
-      [[ -n "$raw" ]] || continue
-      cleaned="${raw#](}"
-      cleaned="${cleaned%)}"
-      cleaned="${cleaned%%#*}"
-      [[ -n "$cleaned" ]] || continue
-      case "$cleaned" in
-        http://*|https://*|mailto:*|/*|*'<'*|*'>'*|*'*'*) continue ;;
-      esac
-      resolved="$rule_dir/$cleaned"
-      checked=$((checked + 1))
-      if [[ "$list_only" == 1 ]]; then
-        printf '%-52s %s -> %s\n' "$rule" "$cleaned" "$resolved"
-        continue
+    # 3. Markdown 相对链接 [text](target)（排除围栏代码、行内代码、外部链接与仓外逃逸）
+    check_markdown_links "$rule"
+  done
+
+  # 4. 本仓 docs/{specs,adr,todos,guides} 校验相对链接与 Spec 锚点，自动跳过 archive/（不扫下游项目裸路径示例）。
+  for doc_dir in docs/specs docs/adr docs/todos docs/guides; do
+    [[ -d "$doc_dir" ]] || continue
+    while IFS= read -r doc_file; do
+      [[ -n "$doc_file" ]] || continue
+      check_markdown_links "$doc_file"
+      if [[ "$doc_dir" != "docs/guides" ]]; then
+        check_doc_anchors "$doc_file"
       fi
-      if [[ ! -e "$resolved" ]]; then
-        missing+=("$rule → $cleaned")
-        failures=$((failures + 1))
-      fi
-    done < <(
-      grep -oE '\]\([^()[:space:]]+\)' "$rule" 2>/dev/null | LC_ALL=C sort -u || true
-    )
+    done < <(find "$doc_dir" -type f -name '*.md' ! -path '*/archive/*' | LC_ALL=C sort)
   done
 }
 

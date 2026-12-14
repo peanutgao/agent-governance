@@ -218,6 +218,9 @@
     "ys-project-governance": {
       "type": "local"
     },
+    "ys-doc-gardening": {
+      "type": "local"
+    },
     "continuity-transitions": {
       "type": "local"
     }

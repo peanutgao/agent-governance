@@ -20,7 +20,7 @@
 
 - **真相优先级**：`1) 明确批准的当前决定（若与既有 Spec/代码事实冲突须先举证确认）` > `2) Approved / Active Spec` > `3) API / Event / Data Contract` > `4) Architecture / Design 约束` > `5) 本仓库 AGENTS.md`。现有代码、测试、README、示例代码、历史计划、Git 历史、AI 推断与行业惯例不能自动定义业务正确性；当前决定与旧 Spec 冲突时在宣称完成前同步更新 Spec。
 - **冲突调查铁律**：代码、Spec、测试不一致时，先查 `git log`、PR 与批准记录辨明「文档过期 / 实现缺陷 / 并行未合入」；**严禁仅凭旧 Spec 擅自回退近期已合入行为，也严禁为了迁就代码静默改写 Spec**；意图不明则登记冲突交负责人裁决。
-- **存量项目基线**：区分 `observed`（现状观察笔记，无授权效力）与 `approved`（正式 Spec），只为当前任务涉及的模块补 Spec，不扫全库批量生成伪正式 Spec。
+- **存量项目基线**：区分 `observed`（现状观察笔记，无授权效力）与 `active`（已批准生效的正式 Spec），只为当前任务涉及的模块补 Spec，不扫全库批量生成伪正式 Spec。
 
 ## 3. 工程原则（第一性原理）
 
@@ -59,7 +59,7 @@
 
 ## 7. Spec、ADR 与文档同步
 
-- **目录约定**：默认 `docs/specs/README.md` + `docs/specs/<Module>/`、`docs/todos/`、`docs/adr/README.md` + `docs/adr/<Module>/`；既有仓沿用 `specs/` + `plans/` 等价目录，不建第二套真源。Spec 记已确认的业务行为、边界、失败行为与验收条件；ADR 记需长期保留的架构/合同决策；Todo/Plan、brainstorm、审计记录不能替代二者。文档是否入 Git 由项目决定。
+- **目录约定**：默认 `docs/specs/README.md` + `docs/specs/<Module>/`、`docs/todos/`（完结后移入 `docs/todos/archive/`）、`docs/adr/README.md` + `docs/adr/<Module>/`；既有仓沿用 `specs/` + `plans/` 等价目录，不建第二套真源。Spec 记已确认的业务行为、不变量、源码/测试锚点、失败行为与验收反例（状态：`observed`/`draft`/`active`/`stale`/`deprecated`，`active` 即已批准生效）；易漂移的结构事实（Schema、路由等）按需由脚本生成到 `docs/generated/`，三方库速查按需放 `docs/references/`；ADR 记需长期保留的架构/合同决策；Todo/Plan、brainstorm、审计记录不能替代二者。文档是否入 Git 由项目决定。
 - **同步时机**：业务行为变化在方案对齐、验证跑通后、宣称完成前同步对应模块 Spec 与索引（避免早期草稿锁死设计；仅多人并行或跨仓公共契约需先锁契约再开发）。恢复既有 Spec 的简单 Bug 不新建 Spec；普通实现不默认建 ADR。
 - **影响面与旧引用**：涉及公共接口、Schema、路由、环境变量、权限、数据模型或关键规则变更时，动手前查清受影响调用方与消费端（跨仓共享契约列出已知消费者），收尾前同步受影响文档并按语义清理旧术语/旧状态/旧 API 残留（禁止机械全局替换）。
 

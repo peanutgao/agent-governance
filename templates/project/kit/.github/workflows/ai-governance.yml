@@ -126,6 +126,13 @@ jobs:
             bash scripts/governance/check-commit-attribution.sh --range "$RANGE"
           fi
 
+      - name: Check documentation links & spec anchors
+        run: |
+          set -euo pipefail
+          if [[ -f scripts/governance/check-doc-links.py ]]; then
+            python3 scripts/governance/check-doc-links.py --root .
+          fi
+
       - name: Check verify configuration schema
         run: |
           set -euo pipefail

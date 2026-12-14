@@ -1,6 +1,9 @@
 # 3.4 验证执行修复
 
-依据[验证执行与证据](../specs/verify/execution.md)，交付范围经独立方案复核收敛到槽位恢复、活跃任务去重、GitHub 派发凭据、V1 校验与存量项目接入。
+- **Status**: `archived`（3.4 已交付合入）
+- **Related Spec**: `docs/specs/verify/execution.md`
+
+依据[验证执行与证据](../../specs/verify/execution.md)，交付范围经独立方案复核收敛到槽位恢复、活跃任务去重、GitHub 派发凭据、V1 校验与存量项目接入。
 
 1. 修复本机槽位恢复、终止及复用，覆盖旧子进程仍存活与超时后再次提交。
 2. 改用远端派发返回的确切运行标识，覆盖同提交多 profile 和无法确认派发结果。

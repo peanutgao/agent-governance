@@ -28,6 +28,7 @@
       "L1-bug",
       "internal-refactor"
     ],
+    "moduleMappings": [],
     "ignoreGlobs": [
       "**/*.test.*",
       "**/*.spec.*",
@@ -42,5 +43,9 @@
       "**/tests/**"
     ],
     "uncheckedTodoMode": "advisory"
+  },
+  "docLinks": {
+    "extraFiles": [],
+    "ignoreGlobs": []
   }
 }
