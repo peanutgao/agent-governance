@@ -93,6 +93,7 @@ class SkillsTest(unittest.TestCase):
         self.assertIn("ai-change-flow", names)
         self.assertIn("ys-project-governance", names)
         self.assertIn("ys-doc-gardening", names)
+        self.assertIn("ys-ui-copy-discipline", names)
         self.assertNotIn("new-project-bootstrap", names)
         self.assertNotIn("project-governance", names)
         self.assertIn("superpowers", names)

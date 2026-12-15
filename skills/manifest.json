@@ -221,6 +221,9 @@
     "ys-doc-gardening": {
       "type": "local"
     },
+    "ys-ui-copy-discipline": {
+      "type": "local"
+    },
     "continuity-transitions": {
       "type": "local"
     }

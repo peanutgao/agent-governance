@@ -128,6 +128,7 @@ L2 变更、非显然 Bug、需求变更门禁和独立方案复核的完整流�
 | 不清楚应该实现什么 | `grilling` Skill |
 | 从零建项或重建项目骨架；明确要求设备或存量接入、老项目整理、跨仓治理 | [`ys-project-governance` Skill](skills/local/ys-project-governance/SKILL.md) |
 | 定期文档巡检、Spec 保鲜、过期 Todo 归档、豁免热点审计与规则做减法 | [`ys-doc-gardening` Skill](skills/local/ys-doc-gardening/SKILL.md) |
+| 生成/改写页面文案把关、组件描述槽位自查或清理存量页面冗余说明 | [`ys-ui-copy-discipline` Skill](skills/local/ys-ui-copy-discipline/SKILL.md) |
 | L0 / 普通 L1 | 只读 `global/AGENTS.md` |
 
 ### 规则长度与路径门禁

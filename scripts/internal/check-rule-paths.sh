@@ -33,6 +33,7 @@ REPO_RULE_FILES=(
   skills/local/ys-project-governance/references/legacy-project-cleanup.md
   skills/local/ys-project-governance/references/cross-repo-handoff.md
   skills/local/ys-doc-gardening/SKILL.md
+  skills/local/ys-ui-copy-discipline/SKILL.md
 )
 
 # 检查本机已分发路径（--installed 模式）的规则源。
@@ -45,6 +46,7 @@ INSTALLED_RULE_FILES=(
   skills/local/ai-change-flow/SKILL.md
   skills/local/ys-project-governance/SKILL.md
   skills/local/ys-doc-gardening/SKILL.md
+  skills/local/ys-ui-copy-discipline/SKILL.md
 )
 
 # --installed 模式下的豁免路径（非本仓受管副本、历史退役说明或按需创建的状态目录）。

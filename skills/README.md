@@ -51,7 +51,7 @@ bash scripts/gov skills sync --adopt-all
 
 `bash scripts/gov install` 默认以 `skills sync --adopt-all` 同步 [清单](manifest.json) 中的全部 Skills（自动覆盖同名旧副本并保留事务快照），具体名称和来源见清单。新增仓内原创 Skill 优先使用 `ys-` 前缀。已发布的原创名称可在需要时单独迁移；上游和改编版本沿用其名称，来源查清单和 Git 历史。
 
-新建项目、存量接入、老项目整理、新设备和跨仓治理统一走 [`ys-project-governance`](local/ys-project-governance/SKILL.md)；定期文档巡检、Spec 漂移核对、过期 Todo 归档与规则做减法走 [`ys-doc-gardening`](local/ys-doc-gardening/SKILL.md)。手动调用原 `new-project-bootstrap` 的场景改用 `ys-project-governance`。已受管旧副本在同步后可能显示为 `retained`，继续存在于设备上。清理前先用 `bash scripts/gov skills plan` 核对受影响项；`prune` 作用于所有退役的受管副本，会保留外部修改过的内容。未受管的同名副本需按设备另行核对。
+新建项目、存量接入、老项目整理、新设备和跨仓治理统一走 [`ys-project-governance`](local/ys-project-governance/SKILL.md)；定期文档巡检、Spec 漂移核对、过期 Todo 归档与规则做减法走 [`ys-doc-gardening`](local/ys-doc-gardening/SKILL.md)；页面与组件文案把关及存量冗余说明清理走 [`ys-ui-copy-discipline`](local/ys-ui-copy-discipline/SKILL.md)。手动调用原 `new-project-bootstrap` 的场景改用 `ys-project-governance`。已受管旧副本在同步后可能显示为 `retained`，继续存在于设备上。清理前先用 `bash scripts/gov skills plan` 核对受影响项；`prune` 作用于所有退役的受管副本，会保留外部修改过的内容。未受管的同名副本需按设备另行核对。
 
 GitHub 源的 `path` 为 `.` 时，从仓库根目录读取 Skill。根目录源可用 `upstreamName` 声明上游名称，安装时使用清单中的名称，摘要以调整名称后的目录为准。Windows 摘要按文件内容校验，源包含 Unix 可执行位时用 `windowsDigest` 记录对应的 Windows 摘要。
 
