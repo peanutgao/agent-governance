@@ -263,6 +263,24 @@ else
   failures=$((failures + 1))
 fi
 
+# 治理仓没有 origin 默认分支时，明确报出原因并拒绝同步（快照必须锚定已发布基线）。
+git -C "$resync_repo" checkout -q -
+no_origin_head="$(git -C "$resync_repo" rev-parse refs/remotes/origin/main)"
+git -C "$resync_repo" symbolic-ref --delete refs/remotes/origin/HEAD
+git -C "$resync_repo" update-ref -d refs/remotes/origin/main
+if bash "$resync_repo/scripts/gov" project sync --root "$resync_repo/target" --repos proj-a >"$TEST_ROOT/no-origin.out" 2>&1; then
+  printf 'FAIL reject-missing-origin\n' >&2
+  failures=$((failures + 1))
+elif grep -q '找不到 origin 默认分支' "$TEST_ROOT/no-origin.out"; then
+  printf 'PASS reject-missing-origin\n'
+else
+  printf 'FAIL reject-missing-origin (unexpected error)\n' >&2
+  cat "$TEST_ROOT/no-origin.out" >&2
+  failures=$((failures + 1))
+fi
+git -C "$resync_repo" update-ref refs/remotes/origin/main "$no_origin_head"
+git -C "$resync_repo" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
+
 # 目录下完全没有候选仓库时必须失败退出，而不是静默生成零个快照。
 mkdir -p "$TEST_ROOT/empty-root"
 if bash "$SCRIPT" --root "$TEST_ROOT/empty-root" >"$TEST_ROOT/empty.out" 2>&1; then

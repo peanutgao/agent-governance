@@ -94,11 +94,16 @@ DSH_DIR="$(resolve_target_dir "${DSH_HOME:-}" "$DEVICE_HOME/.dsh" "DSH_HOME")"
 WORKBUDDY_DIR="$(resolve_target_dir "${WORKBUDDY_CONFIG_DIR:-}" "$DEVICE_HOME/.workbuddy-ai" "WORKBUDDY_CONFIG_DIR")"
 WORKBUDDY_RULE_PATH="$WORKBUDDY_DIR/rules/$WORKBUDDY_RULE_NAME"
 
-# OrbStack 等虚拟机把本机 work 目录共享进 VM 后，VM 内的 AI 工具（如 Claude Code）
-# 读不到宿主机的 ~/.claude / ~/.codex 用户级入口；work 根目录的 CLAUDE.md 是它们经
-# 挂载能看到的唯一祖先约束入口。用普通文件副本而非软链：不依赖 VM 侧是否也共享 home，
-# 对任何挂载拓扑都成立。Claude Code 会从 cwd 向上逐级读取祖先目录的 CLAUDE.md。
-WORK_SHARE_DIR="$DEVICE_HOME/Documents/work"
+# 可选：虚拟机（如 OrbStack）只共享宿主机某个工作目录时，VM 内的 AI 工具读不到宿主机
+# ~/.claude 等用户级入口，该目录根的 CLAUDE.md 是它们经挂载能看到的祖先约束入口。
+# 默认关闭：宿主机上 Claude Code 会同时加载 ~/.claude/CLAUDE.md 和这份祖先副本，同一份
+# 规则重复注入。需要时设 AGENT_GOVERNANCE_SHARED_WORK_DIR 为共享目录（须在 HOME 之下）。
+# 用普通文件副本而非软链：不依赖 VM 侧是否也共享 home。
+SHARED_WORK_CLAUDE=
+if [[ -n "${AGENT_GOVERNANCE_SHARED_WORK_DIR:-}" ]]; then
+  SHARED_WORK_CLAUDE="$(resolve_target_dir "$AGENT_GOVERNANCE_SHARED_WORK_DIR" "" "AGENT_GOVERNANCE_SHARED_WORK_DIR")"
+  [[ -z "$SHARED_WORK_CLAUDE" ]] || SHARED_WORK_CLAUDE="$SHARED_WORK_CLAUDE/CLAUDE.md"
+fi
 # 反过来在 VM 内运行时，真正生效的是挂载点上本仓父目录的 CLAUDE.md（由宿主机分发写入，
 # 不在本机 HOME 下）。--check 只读比对它，否则 VM 内看不出生效的那份规则是否过期。
 MOUNTED_WORK_CLAUDE="$(dirname "$REPO_DIR")/CLAUDE.md"
@@ -111,10 +116,10 @@ COPY_SOURCES=(
   "global/AGENTS.md|$PREFIX/AGENTS.md"
   "scripts/check-commit-attribution.sh|$PREFIX/check-commit-attribution.sh"
   "scripts/internal/verify.py|$PREFIX/gov-verify.py"
-  "global/AGENTS.md|$WORK_SHARE_DIR/CLAUDE.md"
   # Copilot CLI 的个人级指令只认这个文件名，不读 AGENTS.md，因此单独分发一份内容副本。
   "global/AGENTS.md|$COPILOT_DIR/copilot-instructions.md"
 )
+[[ -z "$SHARED_WORK_CLAUDE" ]] || COPY_SOURCES+=("global/AGENTS.md|$SHARED_WORK_CLAUDE")
 
 LINK_TARGETS=(
   "$CLAUDE_DIR/CLAUDE.md|Claude Code"
@@ -324,9 +329,13 @@ check_installed() {
   done
 
   # 只认首行与真源相同的副本，不把项目自己的同名 CLAUDE.md 误报为漂移。
-  if [[ "$MOUNTED_WORK_CLAUDE" != "$WORK_SHARE_DIR/CLAUDE.md" && -f "$MOUNTED_WORK_CLAUDE" ]] &&
+  if [[ "$MOUNTED_WORK_CLAUDE" != "$SHARED_WORK_CLAUDE" && -f "$MOUNTED_WORK_CLAUDE" ]] &&
     [[ "$(head -n 1 "$MOUNTED_WORK_CLAUDE")" == "$(head -n 1 "$REPO_DIR/global/AGENTS.md")" ]]; then
-    if cmp -s "$REPO_DIR/global/AGENTS.md" "$MOUNTED_WORK_CLAUDE"; then
+    if [[ "$MOUNTED_WORK_CLAUDE" == "$DEVICE_HOME"/* ]]; then
+      # 在本机 HOME 下却未启用共享入口：旧版分发留下的副本，会与 ~/.claude/CLAUDE.md 重复加载。
+      printf '多余  %s（未设 AGENT_GOVERNANCE_SHARED_WORK_DIR：不需要 VM 共享就删除，需要则设该变量后重新分发）\n' "$MOUNTED_WORK_CLAUDE" >&2
+      drifts=$((drifts + 1))
+    elif cmp -s "$REPO_DIR/global/AGENTS.md" "$MOUNTED_WORK_CLAUDE"; then
       printf '一致  %s（挂载的工作区入口）\n' "$MOUNTED_WORK_CLAUDE"
     else
       printf '不一致 %s  ←  global/AGENTS.md（挂载的工作区入口：到挂载源主机运行 distribute）\n' "$MOUNTED_WORK_CLAUDE" >&2

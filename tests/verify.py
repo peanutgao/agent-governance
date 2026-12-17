@@ -1112,6 +1112,11 @@ if args[:2] == ["run", "view"]:
     if "--log" in args:
         print(run["log"])
         sys.exit(0)
+    if state.get("fail_views", 0) > 0:
+        state["fail_views"] -= 1
+        state_file.write_text(json.dumps(state), encoding="utf-8")
+        print("simulated transient gh run view failure", file=sys.stderr)
+        sys.exit(1)
     run["polls"] += 1
     if run["status"] != "completed" and run["polls"] >= run.get("auto_complete_after", 1):
         run["status"] = "completed"
@@ -1245,7 +1250,10 @@ sys.exit(2)
         self.assertEqual(st_ci["state"], "running")
         self.assertIn("runs/501", st_ci["remote_url"])
 
-        # Wait polls until passed with remote_ci_trusted.
+        # Wait polls until passed with remote_ci_trusted, riding out transient gh failures.
+        flaky_state = json.loads(mock_state.read_text(encoding="utf-8"))
+        flaky_state["fail_views"] = 2
+        mock_state.write_text(json.dumps(flaky_state), encoding="utf-8")
         w_ci, _ = self.run_json(
             "wait", j_ci["job_id"], "--poll-interval", "0.05", "--repo", str(repo), env_extra=ci_env, expected_code=0
         )

@@ -46,7 +46,7 @@ VERSION                                # 基线版本号
 | Antigravity | `~/.gemini/AGENTS.md` | 软链 |
 | GitHub Copilot CLI | `~/.copilot/copilot-instructions.md` | 内容副本（只认这个文件名） |
 | WorkBuddy | `~/.workbuddy-ai/rules/agent-governance.md` | 生成文件（带 frontmatter） |
-| OrbStack VM 共享入口 | `~/Documents/work/CLAUDE.md` | 内容副本（非软链：VM 内 Claude Code 等经挂载共享的 work 目录读取祖先 `CLAUDE.md`，挂载拓扑无关） |
+| 虚拟机共享目录入口（可选） | `$AGENT_GOVERNANCE_SHARED_WORK_DIR/CLAUDE.md` | 内容副本，默认不装：仅当 VM 只挂载了宿主机某个工作目录、读不到 `~/.claude` 时设该变量开启；宿主机上它会与 `~/.claude/CLAUDE.md` 重复加载 |
 
 WorkBuddy 需要单独处理：它的用户级规则是 `<configDir>/rules/*.md`，必须带 `alwaysApply` frontmatter 才会全量注入，且正文上限 40000 字符（超限会被静默丢弃，因此分发前先校验长度）。它的工作区级入口是项目根目录的 `AGENTS.md` / `CODEBUDDY.md` / `.codebuddy/CODEBUDDY.md` 以及 `.codebuddy/rules/*.md`。本仓不分发项目级文件，只在**自己**根目录放一个轻量 `AGENTS.md` 指针文件（见上）。
 

@@ -243,6 +243,11 @@ if [[ "$real_repositories" == 1 ]]; then
   fi
   release_ref="$(git -C "$REPO_DIR" symbolic-ref --quiet refs/remotes/origin/HEAD || true)"
   release_ref="${release_ref:-refs/remotes/origin/main}"
+  # 与 distribute 不同，这里不放行「无 origin」：快照会提交进其他项目仓，必须锚定已发布的基线。
+  if ! git -C "$REPO_DIR" rev-parse --verify --quiet "$release_ref^{commit}" >/dev/null; then
+    printf '错误: 找不到 origin 默认分支 %s（治理仓未配置 origin 或从未 fetch）。项目快照必须基于已推送的治理基线，拒绝同步。\n' "$release_ref" >&2
+    exit 1
+  fi
   if ! git -C "$REPO_DIR" merge-base --is-ancestor "$release_commit" "$release_ref" 2>/dev/null; then
     printf '错误: 当前治理提交尚未进入已获取的 origin 默认分支，拒绝同步项目。\n' >&2
     exit 1

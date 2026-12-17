@@ -177,6 +177,11 @@ expect_failure_code current-ai-claudecode 1 env GIT_AUTHOR_NAME=ClaudeCode GIT_A
 expect_failure_code current-ai-committer 1 env GIT_COMMITTER_NAME=CommandCodeBot GIT_COMMITTER_EMAIL=noreply@commandcode.ai "$CHECKER" --message "$TEST_ROOT/human.txt"
 expect_failure_code current-github-actions-committer 1 env GIT_COMMITTER_NAME='github-actions[bot]' GIT_COMMITTER_EMAIL=actions@example.invalid "$CHECKER" --message "$TEST_ROOT/human.txt"
 expect_failure_code current-human-agent-name 0 env GIT_AUTHOR_NAME='Agent Smith' GIT_AUTHOR_EMAIL=smith@example.invalid "$CHECKER" --message "$TEST_ROOT/human.txt"
+for human_name in 'Devin Smith' 'Claude Martin' 'Patsy Cline' 'Junie Lee' 'Trae Young' 'Augment Li'; do
+  expect_failure_code "current-human-name-${human_name// /-}" 0 env GIT_AUTHOR_NAME="$human_name" GIT_AUTHOR_EMAIL=dev@example.invalid "$CHECKER" --message "$TEST_ROOT/human.txt"
+done
+expect_failure_code current-ai-claude-code-name 1 env GIT_AUTHOR_NAME='Claude Code' GIT_AUTHOR_EMAIL=dev@example.invalid "$CHECKER" --message "$TEST_ROOT/human.txt"
+expect_failure_code current-ai-devin-integration 1 env GIT_AUTHOR_NAME='Devin' GIT_AUTHOR_EMAIL=devin-ai-integration@example.invalid "$CHECKER" --message "$TEST_ROOT/human.txt"
 expect_failure_code current-neutral-service-identity 0 env GIT_AUTHOR_NAME='Build Service' GIT_AUTHOR_EMAIL=service@example.invalid "$CHECKER" --message "$TEST_ROOT/human.txt"
 expect_failure_code current-human-bot-email 1 env GIT_AUTHOR_EMAIL='bot-service@acme.com' "$CHECKER" --message "$TEST_ROOT/human.txt"
 expect_failure_code current-human-name-ai-titlecase 0 env GIT_AUTHOR_NAME='Ai Wei' GIT_AUTHOR_EMAIL=aiwei@example.invalid "$CHECKER" --message "$TEST_ROOT/human.txt"

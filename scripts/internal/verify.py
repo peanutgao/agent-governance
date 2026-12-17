@@ -75,6 +75,16 @@ class VerifyError(RuntimeError):
         self.details = details or {}
 
 
+class CIPollUnavailable(VerifyError):
+    """CI 查询命令本身失败（网络抖动、限流），远端运行状态未知，可稍后重试。"""
+
+
+# 每次 CI 轮询都调远端 API：默认间隔放宽，避免 `wait` 耗尽 GitHub 限额。
+CI_WAIT_POLL_INTERVAL = 15.0
+LOCAL_WAIT_POLL_INTERVAL = 0.25
+CI_WAIT_MAX_CONSECUTIVE_POLL_FAILURES = 3
+
+
 def configure_stdio() -> None:
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
@@ -1426,12 +1436,8 @@ def prepare_sticky_slot(
     if not valid_worktree:
         if slot_dir.exists() or slot_dir.is_symlink():
             remove_tree(slot_dir)
-        run_git(
-            ["--git-dir", str(git_common_dir), "worktree", "prune"],
-            cwd=slot_dir.parent,
-            hooks_dir=hooks_dir,
-            check=False,
-        )
+        # 不跑 `git worktree prune`：它会清掉用户自己暂时不可达的 worktree（如外置盘未挂载）。
+        # `worktree add --force` 已能接管本槽残留的失效登记。
         run_git(
             [
                 "--git-dir",
@@ -1467,12 +1473,6 @@ def prepare_sticky_slot(
         if checkout_retry.returncode != 0:
             # Last resort: rebuild the current slot cleanly.
             remove_tree(slot_dir)
-            run_git(
-                ["--git-dir", str(git_common_dir), "worktree", "prune"],
-                cwd=slot_dir.parent,
-                hooks_dir=hooks_dir,
-                check=False,
-            )
             run_git(
                 [
                     "--git-dir",
@@ -2438,7 +2438,7 @@ class CIExecutor(BaseExecutor):
             ]
             proc = self._run_external(argv, cwd=cwd)
             if proc.returncode != 0:
-                raise VerifyError(f"CI poll failed ({cli_bin} run view): {(proc.stderr or proc.stdout).strip()}")
+                raise CIPollUnavailable(f"CI poll failed ({cli_bin} run view): {(proc.stderr or proc.stdout).strip()}")
             try:
                 info = json.loads((proc.stdout or "{}").strip())
             except ValueError as exc:
@@ -2483,7 +2483,7 @@ class CIExecutor(BaseExecutor):
             argv = substitute_tokens(poll_cmd, tokens)
             proc = self._run_external(argv, cwd=cwd)
             if proc.returncode != 0:
-                raise VerifyError(
+                raise CIPollUnavailable(
                     f"CI pollCommand failed (exit {proc.returncode}): {(proc.stderr or proc.stdout).strip()}"
                 )
             try:
@@ -3139,7 +3139,7 @@ def cmd_cancel(args: argparse.Namespace) -> int:
 def cmd_wait(args: argparse.Namespace) -> int:
     if args.timeout <= 0:
         raise VerifyError("--timeout must be positive", exit_code=2)
-    if args.poll_interval <= 0:
+    if args.poll_interval is not None and args.poll_interval <= 0:
         raise VerifyError("--poll-interval must be positive", exit_code=2)
     state_dir, _ = resolve_state_dir_for_lookup(args.repo)
     conn = open_db(state_dir)
@@ -3148,9 +3148,22 @@ def cmd_wait(args: argparse.Namespace) -> int:
         if row is None:
             raise VerifyError(f"Job not found: {args.job_id}")
         executor = executor_for_job(state_dir, conn, row)
+        interval = args.poll_interval
+        if interval is None:
+            interval = CI_WAIT_POLL_INTERVAL if isinstance(executor, CIExecutor) else LOCAL_WAIT_POLL_INTERVAL
         deadline = time.monotonic() + float(args.timeout)
+        poll_failures = 0
         while True:
-            current = executor.poll(row)
+            try:
+                current = executor.poll(row)
+            except CIPollUnavailable:
+                poll_failures += 1
+                remaining = deadline - time.monotonic()
+                if poll_failures >= CI_WAIT_MAX_CONSECUTIVE_POLL_FAILURES or remaining <= 0:
+                    raise
+                time.sleep(min(float(interval) * (2 ** poll_failures), remaining))
+                continue
+            poll_failures = 0
             row = current
             if current["state"] in TERMINAL_STATES:
                 payload = public_job_payload(current)
@@ -3163,7 +3176,7 @@ def cmd_wait(args: argparse.Namespace) -> int:
                 human = format_job_human(payload) + [f"wait timed out after {args.timeout:g}s"]
                 emit_output(payload, as_json=args.as_json, human_lines=human)
                 return 124
-            time.sleep(min(float(args.poll_interval), remaining))
+            time.sleep(min(float(interval), remaining))
     finally:
         conn.close()
 
@@ -3408,7 +3421,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_wait.add_argument("job_id", help="Job ID.")
     p_wait.add_argument("--repo", default=None, help="Target repository path.")
     p_wait.add_argument("--timeout", type=float, default=1800.0, help="Maximum wait time in seconds.")
-    p_wait.add_argument("--poll-interval", type=float, default=0.25, help="Poll interval in seconds.")
+    p_wait.add_argument(
+        "--poll-interval",
+        type=float,
+        default=None,
+        help=f"Poll interval in seconds (default {LOCAL_WAIT_POLL_INTERVAL:g}; CI jobs {CI_WAIT_POLL_INTERVAL:g}).",
+    )
     p_wait.add_argument("--json", action="store_true", dest="as_json", help="Emit JSON output.")
     p_wait.set_defaults(handler=cmd_wait)
 

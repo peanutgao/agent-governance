@@ -262,7 +262,7 @@ else
   failures=$((failures + 1))
 fi
 
-# 5. 全部分发目标落地检查（含 Antigravity、Zed、Amp、Copilot、OrbStack work/CLAUDE.md）。
+# 5. 全部分发目标落地检查（含 Antigravity、Zed、Amp、Copilot）。
 targets_repo="$(make_fixture targets)"
 targets_home="$TEST_ROOT/targets/home"
 run_distribution "$targets_repo" "$targets_home"
@@ -275,7 +275,12 @@ expect_same_content canonical-checker \
 expect_same_content canonical-verify \
   "$targets_repo/scripts/internal/verify.py" \
   "$targets_home/.codex/gov-verify.py"
-expect_same_content copy-work-claude "$targets_repo/global/AGENTS.md" "$targets_home/Documents/work/CLAUDE.md"
+if [[ ! -e "$targets_home/Documents/work/CLAUDE.md" ]]; then
+  printf 'PASS shared-work-claude-off-by-default\n'
+else
+  printf 'FAIL shared-work-claude-off-by-default（默认不得在宿主机写共享目录副本，会与 ~/.claude/CLAUDE.md 重复加载）\n' >&2
+  failures=$((failures + 1))
+fi
 expect_same_content copy-copilot "$targets_repo/global/AGENTS.md" "$targets_home/.copilot/copilot-instructions.md"
 
 expect_symlink_or_copy link-claude-code "$canonical" "$targets_home/.claude/CLAUDE.md"
@@ -399,6 +404,32 @@ if [[ "$check_mounted_code" -ne 0 ]] && grep -q "不一致 $mounted_entry" "$TES
 else
   printf 'FAIL check-detects-stale-mounted-claude (exit %s)\n' "$check_mounted_code" >&2
   cat "$TEST_ROOT/check-mounted-stale.out" >&2
+  failures=$((failures + 1))
+fi
+
+# 8b. 共享工作目录入口按 AGENT_GOVERNANCE_SHARED_WORK_DIR 显式开启；未开启时 --check 报出旧版遗留副本。
+shared_repo="$(make_fixture shared/work)"
+shared_home="$TEST_ROOT/shared"
+shared_dir="$shared_home/work"
+AGENT_GOVERNANCE_SHARED_WORK_DIR="$shared_dir" run_distribution "$shared_repo" "$shared_home"
+expect_same_content copy-shared-work-claude "$shared_repo/global/AGENTS.md" "$shared_dir/CLAUDE.md"
+if AGENT_GOVERNANCE_SHARED_WORK_DIR="$shared_dir" with_home "$shared_home" \
+  bash "$shared_repo/scripts/gov" distribute --check >"$TEST_ROOT/check-shared-clean.out" 2>&1; then
+  printf 'PASS check-shared-work-claude-clean\n'
+else
+  printf 'FAIL check-shared-work-claude-clean\n' >&2
+  cat "$TEST_ROOT/check-shared-clean.out" >&2
+  failures=$((failures + 1))
+fi
+set +e
+with_home "$shared_home" bash "$shared_repo/scripts/gov" distribute --check >"$TEST_ROOT/check-shared-leftover.out" 2>&1
+check_leftover_code=$?
+set -e
+if [[ "$check_leftover_code" -ne 0 ]] && grep -q "多余  $shared_dir/CLAUDE.md" "$TEST_ROOT/check-shared-leftover.out"; then
+  printf 'PASS check-detects-leftover-shared-work-claude\n'
+else
+  printf 'FAIL check-detects-leftover-shared-work-claude (exit %s)\n' "$check_leftover_code" >&2
+  cat "$TEST_ROOT/check-shared-leftover.out" >&2
   failures=$((failures + 1))
 fi
 

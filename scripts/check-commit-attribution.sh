@@ -46,7 +46,10 @@ GIT_SCISSORS_REGEX='^#[[:space:]]*-+[[:space:]]*>8[[:space:]]*-+[[:space:]]*$'
 # 大小写不敏感。不含 agent ——「Agent Smith」这类人类姓名会被误伤。
 # 不含裸 ai ——「Ai Wei」这类真实姓名会被误伤；裸 AI 由下面的全大写规则兜住。
 # 不含短歧义词（如 amp/omp），只收录明确无歧义的 AI/自动化标识。
-KNOWN_AI_IDENTITY_REGEX='(^|[^[:alnum:]])(人工智能|llm|large[[:space:]_.-]+language[[:space:]_.-]+model|chatgpt|gpt|openai|anthropic|claude|claudecode|codex|copilot|cursor|codeium|gemini|deepseek|qwen|mistral|minimax|aider|windsurf|replit|superpowers|commandcode\.ai|commandcodebot|workbuddy|codebuddy|antigravity|opencode|devin|cline|roocode|trae|augment|junie|assistant|bot|[[:alnum:]]+[._-]bot|bot[._-][[:alnum:]]+|[[:alnum:]]+\[bot\])([^[:alnum:]]|$)'
+# 同名真人常见的产品名（Claude / Devin / Cline / Junie / Trae）和普通英文词（Augment）
+# 不作裸词：只在后接 ai / code / agent / bot 时命中（Claude Code、devin-ai-integration）；
+# 这些产品的官方提交身份另有 vendor 域名或 [bot] 后缀兜住。
+KNOWN_AI_IDENTITY_REGEX='(^|[^[:alnum:]])(人工智能|llm|large[[:space:]_.-]+language[[:space:]_.-]+model|chatgpt|gpt|openai|anthropic|claudecode|codex|copilot|cursor|codeium|gemini|deepseek|qwen|mistral|minimax|aider|windsurf|replit|superpowers|commandcode\.ai|commandcodebot|workbuddy|codebuddy|antigravity|opencode|roocode|(claude|devin|cline|junie|trae|augment)[[:space:]_.-]*(ai|code|agent|bot)|assistant|bot|[[:alnum:]]+[._-]bot|bot[._-][[:alnum:]]+|[[:alnum:]]+\[bot\])([^[:alnum:]]|$)'
 
 # 身份层的补充：只匹配全大写 AI，避免把「Ai Wei」这类真实姓名拦下。
 UPPERCASE_AI_IDENTITY_REGEX='(^|[^[:alnum:]])AI([^[:alnum:]]|$)'

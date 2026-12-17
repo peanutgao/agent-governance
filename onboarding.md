@@ -42,7 +42,7 @@ try {
 - `~/.claude/CLAUDE.md`、`~/.pi/agent/AGENTS.md`、`~/.config/opencode/AGENTS.md`、`~/.dsh/AGENTS.md`、`~/.commandcode/AGENTS.md`、`~/.omp/agent/AGENTS.md`、`~/.config/zed/AGENTS.md`、`~/.config/amp/AGENTS.md`、`~/.gemini/AGENTS.md`：Unix 上是指向真源的软链，Windows 上是普通文件副本；
 - `~/.copilot/copilot-instructions.md`：GitHub Copilot CLI 的个人级入口（内容副本，它不读 AGENTS.md）；
 - `~/.workbuddy-ai/rules/agent-governance.md`：WorkBuddy 用户级规则（带 frontmatter，是生成文件不是软链）；
-- `~/Documents/work/CLAUDE.md`：OrbStack 虚拟机共享 work 目录入口（普通文件副本，供 VM 内工具经挂载读取）；
+- `$AGENT_GOVERNANCE_SHARED_WORK_DIR/CLAUDE.md`（可选，默认不装）：虚拟机只共享宿主机工作目录时，供 VM 内工具经挂载读取的普通文件副本；
 - `~/.codex/.gov-version`：已安装版本号。
 
 用 `bash scripts/gov distribute --list-targets` 可以只查看目标清单，不安装。
