@@ -46,6 +46,14 @@ fi
 expect_code help-flag 0 bash "$GOV" --help
 expect_code help-short 0 bash "$GOV" -h
 expect_code help-subcmd 0 bash "$GOV" help
+expect_code claude-help 0 bash "$GOV" claude --help
+expect_code claude-no-bulk-approval 2 bash "$GOV" claude --yes
+expect_code claude-missing-settings 0 bash "$GOV" claude --project "$TEST_ROOT"
+py_cmd=python3
+case "$(uname -s)" in
+  MINGW*|MSYS*) py_cmd=python; export PYTHONUTF8=1 ;;
+esac
+"$py_cmd" -B "$ROOT_DIR/tests/claude_settings.py"
 expect_code install-help 0 bash "$GOV" install --help
 expect_code distribute-help 0 bash "$GOV" distribute --help
 expect_code check-help 0 bash "$GOV" check --help

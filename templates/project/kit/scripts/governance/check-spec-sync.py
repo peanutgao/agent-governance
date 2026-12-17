@@ -253,7 +253,7 @@ def parse_name_status_z(raw: bytes) -> List[Tuple[str, str]]:
     return out
 
 
-def get_changes(root: Path, mode: str, range_spec: Optional[str]) -> Tuple[List[Tuple[str, str]], Optional[str], Optional[str]]:
+def get_changes(root: Path, mode: str, range_spec: Optional[str]) -> Tuple[List[Tuple[str, str]], Optional[str], str]:
     if mode == "staged":
         proc = run_git(root, ["diff", "--cached", "-z", "--name-status"], binary=True)
         if proc.returncode != 0:
@@ -276,10 +276,14 @@ def get_changes(root: Path, mode: str, range_spec: Optional[str]) -> Tuple[List[
 
     mb = run_git(root, ["merge-base", base_raw, head_raw])
     resolved_base = mb.stdout.strip() if mb.returncode == 0 and mb.stdout.strip() else base_raw
-    proc = run_git(root, ["diff", "-z", "--name-status", resolved_base, head_raw], binary=True)
+    return diff_entries(root, resolved_base, head_raw), resolved_base, head_raw
+
+
+def diff_entries(root: Path, base: str, head: str) -> List[Tuple[str, str]]:
+    proc = run_git(root, ["diff", "-z", "--name-status", base, head], binary=True)
     if proc.returncode != 0:
         raise RuntimeError(proc.stderr.decode("utf-8", errors="replace"))
-    return parse_name_status_z(proc.stdout), resolved_base, head_raw
+    return parse_name_status_z(proc.stdout)
 
 
 def parse_config_json(text: str) -> Dict[str, Any]:
@@ -289,37 +293,38 @@ def parse_config_json(text: str) -> Dict[str, Any]:
     return data
 
 
-def earliest_config_commit(root: Path, base: Optional[str], head: str) -> Optional[str]:
-    rev_spec = f"{base}..{head}" if base else head
-    proc = run_git(root, ["rev-list", "--first-parent", "--reverse", rev_spec])
+def config_ranges(root: Path, base: Optional[str], head: str) -> List[Tuple[Optional[str], str]]:
+    """配置提交本身仍受旧配置约束，下一段从该提交开始使用新配置。"""
+    if not base:
+        return [(base, head)]
+    proc = run_git(root, [
+        "rev-list", "--first-parent", "--reverse", f"{base}..{head}", "--", "governance.config.json",
+    ])
     if proc.returncode != 0:
-        return None
-    for commit in proc.stdout.split():
-        if read_git_text(root, f"{commit}:./governance.config.json") is not None:
-            return commit
-    return None
+        raise RuntimeError(proc.stderr)
+    changes = proc.stdout.split()
+    if not changes:
+        return [(base, head)]
+    tip = run_git(root, ["rev-parse", "--verify", f"{head}^{{commit}}"])
+    if tip.returncode != 0:
+        raise RuntimeError(tip.stderr)
+    boundaries = [base, *changes]
+    if boundaries[-1] != tip.stdout.strip():
+        boundaries.append(tip.stdout.strip())
+    return list(zip(boundaries, boundaries[1:]))
 
 
 def load_config(root: Path, mode: str, base: Optional[str], head: Optional[str]) -> Tuple[Dict[str, Any], bool]:
     """门禁配置取自被检查改动之前的 Git 快照，改动不能关闭或放宽自己的门禁。
 
-    staged 取 HEAD（首个提交取索引）；range 取基线，若基线尚未接入治理则取该范围内
-    最早引入 governance.config.json 的提交（防止同一次推送里后续提交自关门禁）。
+    staged 取 HEAD（首个提交取索引），range 取本段基线，首次接入时取引入配置的提交。
     """
     if mode == "audit":
         candidates: List[str] = ["HEAD"]
     elif mode == "staged":
         candidates = ["HEAD", ""]
     else:
-        candidates = []
-        if base:
-            candidates.append(base)
-        if head:
-            if not base or read_git_text(root, f"{base}:./governance.config.json") is None:
-                earliest = earliest_config_commit(root, base, head)
-                if earliest:
-                    candidates.append(earliest)
-            candidates.append(head)
+        candidates = [rev for rev in (base, head) if rev]
     for rev in candidates:
         text = read_git_text(root, f"{rev}:./governance.config.json")
         if text is not None:
@@ -343,26 +348,59 @@ def extract_exempt_types(text: str, allowed: Dict[str, str]) -> List[str]:
     return out
 
 
+def visible_pr_body(body: str) -> str:
+    return re.sub(r"<!--.*?-->", "", body, flags=re.DOTALL)
+
+
+def push_pr_exempts(commit: str, allowed: Dict[str, str]) -> bool:
+    directory = os.environ.get("PUSH_PR_DIR")
+    if not directory:
+        return False
+    data = Path(directory) / commit
+    if not data.is_file():
+        return False
+    for pr in json.loads(data.read_bytes()):
+        if (pr.get("merged_at")
+                and pr["base"]["ref"] == os.environ.get("PUSH_REF_NAME")
+                and pr["base"]["repo"]["full_name"] == os.environ.get("GITHUB_REPOSITORY")
+                and has_valid_exempt([visible_pr_body(pr.get("body") or "")], allowed)):
+            return True
+    return False
+
+
 def commit_exempt_files(root: Path, base: Optional[str], head: str, allowed: Dict[str, str]) -> Set[str]:
     """返回只被带有效豁免的提交改动过的文件；任一未豁免普通提交或合并冲突改动过的文件不算豁免。"""
-    if base:
-        proc = run_git(root, ["rev-list", "--reverse", f"{base}..{head}"])
-        commits = proc.stdout.split() if proc.returncode == 0 else []
-    else:
-        commits = [head]
+    revs = [f"{base}..{head}"] if base else ["-1", head]
+    proc = run_git(root, ["rev-list", "--parents", *revs])
+    if proc.returncode != 0:
+        raise RuntimeError(proc.stderr)
+    commits = [line.split() for line in proc.stdout.splitlines()]
+    pr_exempt: Set[str] = set()
+    for commit, *parents in commits:
+        if not push_pr_exempts(commit, allowed):
+            continue
+        pr_exempt.add(commit)
+        if len(parents) > 1:
+            # 合并引入的分支提交属于该 PR，第一父提交已有的变更不在此列。
+            introduced = run_git(root, ["rev-list", f"{parents[0]}..{commit}"])
+            if introduced.returncode != 0:
+                raise RuntimeError(introduced.stderr)
+            pr_exempt.update(introduced.stdout.split())
     exempt: Set[str] = set()
     plain: Set[str] = set()
-    for commit in commits:
-        parents_proc = run_git(root, ["rev-list", "--parents", "-n", "1", commit])
-        parents = parents_proc.stdout.split()[1:] if parents_proc.returncode == 0 else []
-        is_merge = len(parents) >= 2
-        if is_merge:
+    for commit, *parents in commits:
+        if len(parents) >= 2:
             # 合并提交仅检查与任一父提交不同的合并改动（冲突解决或额外夹带修改）。
             changed = run_git(root, ["diff-tree", "--no-commit-id", "--cc", "-r", "-z", "--name-only", commit], binary=True)
         else:
             changed = run_git(root, ["diff-tree", "--no-commit-id", "--root", "-r", "-z", "--name-only", commit], binary=True)
-        paths = {norm_rel(p.decode("utf-8", errors="replace")) for p in changed.stdout.split(b"\x00") if p} if changed.returncode == 0 else set()
+        if changed.returncode != 0:
+            raise RuntimeError(changed.stderr.decode("utf-8", errors="replace"))
+        paths = {norm_rel(p.decode("utf-8", errors="replace")) for p in changed.stdout.split(b"\x00") if p}
         if not paths:
+            continue
+        if commit in pr_exempt:
+            exempt.update(paths)
             continue
         msg = run_git(root, ["log", "-1", "--format=%B", commit])
         text = strip_commit_comments(msg.stdout) if msg.returncode == 0 else ""
@@ -551,16 +589,45 @@ def main(argv: List[str]) -> int:
         if mode == "staged" and run_git(root, ["rev-parse", "-q", "--verify", "MERGE_HEAD"]).returncode == 0:
             return 0
 
-        entries, resolved_base, resolved_head = get_changes(root, mode, args.range)
-        cfg, has_cfg = load_config(root, mode, resolved_base, resolved_head)
-        settings = parse_governance_settings(cfg, has_config=has_cfg)
-    except (OSError, ValueError, RuntimeError, json.JSONDecodeError) as exc:
+        entries, base, head = get_changes(root, mode, args.range)
+        if not entries:
+            return 0
+        texts: List[str] = []
+        if args.message and args.message.is_file():
+            texts.append(strip_commit_comments(args.message.read_text(encoding="utf-8", errors="replace")))
+        if os.environ.get("PR_BODY"):
+            texts.append(visible_pr_body(os.environ["PR_BODY"]))
+        if os.environ.get("SPEC_EXEMPT"):
+            texts.append(os.environ["SPEC_EXEMPT"])
+
+        errors: List[str] = []
+        ranges = config_ranges(root, base, head)
+        for start, end in ranges:
+            cfg, has_cfg = load_config(root, mode, start, end)
+            settings = parse_governance_settings(cfg, has_config=has_cfg)
+            if not settings["enabled"]:
+                continue
+            # 仅检查本段触及且最终仍有差异的源码和 Todo，Spec 可以在整个范围内补齐。
+            touched = None
+            if len(ranges) > 1 and start:
+                touched = {path for _, path in diff_entries(root, start, end)}
+            errors.extend(check_segment(root, settings, entries, touched, texts, (start, end), head))
+    except (OSError, ValueError, RuntimeError) as exc:
         print(f"错误: {exc}", file=sys.stderr)
         return 2
 
-    if not settings["enabled"] or not entries:
-        return 0
+    if errors:
+        for error in dict.fromkeys(errors):
+            print(f"错误: {error}", file=sys.stderr)
+        return 1
+    print("✓ Spec 与 Todo 检查通过。")
+    return 0
 
+
+def check_segment(
+    root: Path, settings: Dict[str, Any], entries: List[Tuple[str, str]], touched: Optional[Set[str]],
+    texts: Sequence[str], segment: Tuple[Optional[str], str], head: str,
+) -> List[str]:
     module_mappings = settings["module_mappings"]
     allowed_exempt = settings["allowed_exempt"]
     exact_mapping_specs = settings["exact_mapping_specs"]
@@ -589,6 +656,8 @@ def main(argv: List[str]) -> int:
                 # 显式映射到具体 README.md 时，仅满足显式指名该文件的映射，不满足同目录通配映射。
                 (deleted_meta_specs if code == "D" else changed_meta_specs).add(norm_rel(rel))
             continue
+        if touched is not None and rel not in touched:
+            continue
         if kind == "todo":
             if Path(rel).name not in ("_template.md", "README.md") and code != "D" and not is_archived_todo(rel):
                 todo_files.append(rel)
@@ -600,18 +669,10 @@ def main(argv: List[str]) -> int:
             src_by_scope.setdefault(scope, []).append((code, rel))
 
     # 先判定豁免，再判断删除覆盖（避免同域「合法删除旧功能 + 豁免修补另一文件」误报）。
-    texts: List[str] = []
-    if args.message and args.message.is_file():
-        texts.append(strip_commit_comments(args.message.read_text(encoding="utf-8", errors="replace")))
-    if os.environ.get("PR_BODY"):
-        texts.append(re.sub(r"<!--.*?-->", "", os.environ["PR_BODY"], flags=re.DOTALL))
-    if os.environ.get("SPEC_EXEMPT"):
-        texts.append(os.environ["SPEC_EXEMPT"])
-
     whole_exempt = has_valid_exempt(texts, allowed_exempt)
     exempted_files: Set[str] = set()
-    if not whole_exempt and mode == "range" and resolved_head and (src_by_scope or src_by_mapping):
-        exempted_files = commit_exempt_files(root, resolved_base, resolved_head, allowed_exempt)
+    if not whole_exempt and head != ":INDEX:" and (src_by_scope or src_by_mapping):
+        exempted_files = commit_exempt_files(root, *segment, allowed_exempt)
 
     def filter_exempt(changes: List[Tuple[str, str]]) -> List[Tuple[str, str]]:
         if whole_exempt:
@@ -667,7 +728,7 @@ def main(argv: List[str]) -> int:
             )
 
     for rel in todo_files:
-        text = read_git_text(root, f":{rel}" if mode == "staged" else f"{resolved_head}:{rel}")
+        text = read_git_text(root, f":{rel}" if head == ":INDEX:" else f"{head}:{rel}")
         if not text:
             continue
         non_fenced = iter_non_fenced_lines(text)
@@ -679,12 +740,7 @@ def main(argv: List[str]) -> int:
         if unchecked and (strict_todo or is_ready):
             errors.append(f"{rel} 仍有 {len(unchecked)} 项未勾选 Todo（首个在第 {unchecked[0]} 行），请勾选或标注 `(deferred: 原因)`。")
 
-    if errors:
-        for e in errors:
-            print(f"错误: {e}", file=sys.stderr)
-        return 1
-    print("✓ Spec 与 Todo 检查通过。")
-    return 0
+    return errors
 
 
 if __name__ == "__main__":

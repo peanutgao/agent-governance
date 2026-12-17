@@ -6,6 +6,7 @@
 #
 # 命令:
 #   install                                一键分发全局规则并同步全部 Skills
+#   claude [--project <dir>] [--cleanup]    复查 Claude Code 历史宽泛授权
 #   distribute [args...]                   分发全局基线（--check / --rollback / --list-targets）
 #   skills <subcmd> [args...]              管理全局 Skills（plan / sync / status / prune / rollback）
 #   check [all|version|paths|attribution]  运行治理校验（默认 all = version + paths）
@@ -58,6 +59,7 @@ usage() {
 
 命令:
   install                                       一键分发全局规则并同步全部 Skills
+  claude [--project <dir>] [--cleanup]          Claude 官方最佳实践：复查历史授权，默认只读
   distribute [--check|--rollback|--list-targets]
                                                 分发、校验或回滚本机全局基线
   skills <plan|sync|status|prune|rollback> [...]
@@ -66,7 +68,7 @@ usage() {
   project init [--target <dir>] [...]           初始化新项目自包含治理骨架
   project sync [--root <dir>] [--check] [...]   同步或校验下游项目 AI-GOVERNANCE.md 快照
   project verify --target <dir> [...]          为现有项目安装或升级验证器
-  verify <submit|status|logs|cancel|wait|list|doctor> [...]
+  verify <submit|check-v1|status|logs|cancel|wait|list|doctor> [...]
                                                 可移植构建与验证调度（本机单槽 / 远端 CI）
   test                                          运行治理仓全部隔离测试套件
   help | -h | --help                            显示本帮助
@@ -118,7 +120,17 @@ case "$cmd" in
     fi
     resolve_python
     bash "$INTERNAL_DIR/distribute.sh"
-    exec "$PY_CMD" "$INTERNAL_DIR/skills.py" sync --adopt-all
+    "$PY_CMD" "$INTERNAL_DIR/skills.py" sync --adopt-all
+    printf 'Claude 官方最佳实践建议复查历史宽泛授权。只读预览：bash scripts/gov claude\n'
+    if [[ -t 0 && -t 1 ]] && read -r -p '现在检查用户配置并逐项询问是否移除？[y/N] ' answer; then
+      case "$answer" in
+        y|Y|yes|YES) "$PY_CMD" "$INTERNAL_DIR/claude_settings.py" --cleanup ;;
+      esac
+    fi
+    ;;
+  claude)
+    resolve_python
+    exec "$PY_CMD" "$INTERNAL_DIR/claude_settings.py" "$@"
     ;;
   distribute)
     exec bash "$INTERNAL_DIR/distribute.sh" "$@"

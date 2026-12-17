@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Set
 
 SEMVER_RE = re.compile(r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$")
-TEMPLATED_FILES = {"AGENTS.md", "governance.config.json", "docs/overview.md"}
+TEMPLATED_FILES = {"AGENTS.md", "docs/overview.md"}
 VERIFY_CONFIG = "governance.verify.json"
 VERIFY_ENTRY = "scripts/governance/verify.py"
 RESERVED_APP_ROOTS = {
@@ -177,10 +177,7 @@ def build_app_verify_profiles(app_root: str, slug: str) -> Dict[str, Dict[str, A
             "mode": "sync",
             "configured": False,
             "cwd": app_root,
-            "command": [
-                "echo",
-                f"Replace with real V1 fast check (<=60s) for {app_root} and set configured=true",
-            ],
+            "command": [],
             "timeoutSeconds": 60,
             "description": f"{app_root} 改动快检（改动文件 lint / 增量 typecheck / 受影响测试），每个任务当前轮次同步跑通",
         },
@@ -189,10 +186,7 @@ def build_app_verify_profiles(app_root: str, slug: str) -> Dict[str, Dict[str, A
             "mode": "async",
             "configured": False,
             "cwd": app_root,
-            "command": [
-                "echo",
-                f"Replace with real V3 full build command for {app_root} and set configured=true",
-            ],
+            "command": [],
             "preserveUntrackedPaths": [
                 f"{app_root}/DerivedData",
                 f"{app_root}/.build",
@@ -263,7 +257,6 @@ def render_app_files(project_name: str, app_root: str) -> Dict[str, bytes]:
         f"# 构建\n"
         f"```\n"
     )
-    claude_md = f"# {app_root} 入口指针\n\n- 本端工程规范：[AGENTS.md](AGENTS.md)\n- 项目总入口：[{up}AGENTS.md]({up}AGENTS.md)\n"
     tech_stack = (
         f"# {app_root} — 本端开源选型与封装目录地图\n\n"
         f"跨端共享约束见 `{up}docs/architecture/tech-stack.md`；本文件记录 `{app_root}` 批准的成熟开源库与封装/公共目录。\n\n"
@@ -281,7 +274,7 @@ def render_app_files(project_name: str, app_root: str) -> Dict[str, bytes]:
     )
     return {
         f"{app_root}/AGENTS.md": to_lf(agents_md.encode("utf-8")),
-        f"{app_root}/CLAUDE.md": to_lf(claude_md.encode("utf-8")),
+        f"{app_root}/CLAUDE.md": b"@AGENTS.md\n",
         f"{app_root}/docs/architecture/tech-stack.md": to_lf(tech_stack.encode("utf-8")),
         f"{app_root}/docs/specs/README.md": to_lf(spec_readme.encode("utf-8")),
     }
@@ -461,8 +454,12 @@ def main(argv: List[str]) -> int:
                 for entry in new_entries:
                     r = str(entry["root"])
                     for pname, pval in build_app_verify_profiles(r, app_slugs[r]).items():
-                        if pname not in profiles:
-                            profiles[pname] = pval
+                        profile = profiles.setdefault(pname, pval)
+                        cwd = profile.get("cwd") if isinstance(profile, dict) else None
+                        if not isinstance(cwd, str) or norm_rel(cwd) != r or profile.get("tier") != pval["tier"]:
+                            raise ValueError(
+                                f"已有验证 profile {pname} 与新增子端冲突，要求 cwd={r}、tier={pval['tier']}。"
+                            )
                 updated_verify_bytes = (json.dumps(verify_cfg, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
             else:
                 files_to_create[VERIFY_CONFIG] = render_verify_config(
@@ -500,6 +497,7 @@ def main(argv: List[str]) -> int:
             tag = "[dry-run] " if args.dry_run else ""
             print(f"{tag}✓ 已追加子端 ({', '.join(new_roots)})：新建 {created} 项，保留既有 {skipped} 项。")
             print("  - 请在根 AGENTS.md 多端路由表、governance.verify.json 与 docs/overview.md 补充新端配置。")
+            print("  - 新端 V1 未配置真实命令时，模板 CI 的 Project V1 检查将失败。")
             return 0
 
         if (target / "governance.config.json").exists():
@@ -520,20 +518,20 @@ def main(argv: List[str]) -> int:
                 data = text.encode("utf-8")
             files[rel] = data
 
+        cfg = json.loads(files["governance.config.json"])
+        cfg["projectName"] = project_name
         if app_entries:
-            cfg = json.loads(files["governance.config.json"].decode("utf-8"))
             cfg["layout"] = "monorepo"
             cfg["apps"] = app_entries
             for entry in app_entries:
                 if entry["root"] not in cfg["sourceRoots"]:
                     cfg["sourceRoots"].append(entry["root"])
-            files["governance.config.json"] = (json.dumps(cfg, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
-
             files[VERIFY_CONFIG] = render_verify_config(files[VERIFY_CONFIG], app_entries)
 
             for entry in app_entries:
                 files.update(render_app_files(project_name, str(entry["root"])))
 
+        files["governance.config.json"] = (json.dumps(cfg, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
         files["AI-GOVERNANCE.md"] = render_ai_governance(repo_dir, version)
         files["scripts/governance/check-commit-attribution.sh"] = to_lf(
             (repo_dir / "scripts" / "check-commit-attribution.sh").read_bytes()
@@ -559,7 +557,8 @@ def main(argv: List[str]) -> int:
         tag = "[dry-run] " if args.dry_run else ""
         print(f"{tag}✓ 已初始化项目治理骨架 (baseline-version={version}): {target}（新建 {created} 项，保留既有 {skipped} 项）")
         if not args.dry_run:
-            print("  - 下一步：补全 AGENTS.md 命令与 governance.verify.json（设为 configured=true）、将 .github/CODEOWNERS 的 @team-leads 替换为真实负责人，并运行 `bash scripts/governance/install-hooks.sh`。")
+            print("  - 在 AGENTS.md 与 governance.verify.json 填写真实 V1 命令并设 configured=true，否则模板 CI 的 Project V1 检查将失败。")
+            print("  - 将 .github/CODEOWNERS 的 @team-leads 替换为真实负责人，并运行 `bash scripts/governance/install-hooks.sh`。")
         return 0
     except Exception as exc:
         print(f"错误: {exc}", file=sys.stderr)

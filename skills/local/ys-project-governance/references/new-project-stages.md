@@ -47,7 +47,7 @@
 3. 补全 `<project>/docs/overview.md`、`<project>/AGENTS.md`（及各端 `<app>/AGENTS.md`）中的真实构建/测试/原生 Lint 命令，并把 `<project>/.github/CODEOWNERS` 中的 `@team-leads` 替换为真实负责人。
 4. 按 [`existing-repo-onboarding.md`](existing-repo-onboarding.md) §2（`I-01～I-05`）对团队在用的 AI 工具做 1 分钟规则加载实测，确认无祖先 `CLAUDE.md` 或 `AGENTS.override.md` 遮蔽。
 5. 后续公共基线升级继续使用 `bash scripts/gov project sync --root <workspace>` 同步 `<project>/AI-GOVERNANCE.md`。
-6. 将适用的验证设为远端必过检查，核对实际启用状态及运行结果。
+6. 在 `governance.verify.json` 配好各端真实 V1 命令，按技术栈配置 CI 运行器、依赖与核心测试负责人。本地和 PR 用同一入口 `bash <project>/scripts/governance/verify.sh check-v1 --repo <project>`。将 Project V1 和治理检查设为远端必过项。核对实际成功记录和一次受控失败阻止合并的证据。缺少证据时标为待验收。
 
 ## Stage 2：成熟开源选型、轻量 ADR、首版 Spec & Todo
 

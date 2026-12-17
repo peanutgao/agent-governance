@@ -224,6 +224,9 @@
     "ys-ui-copy-discipline": {
       "type": "local"
     },
+    "ys-code-audit": {
+      "type": "local"
+    },
     "continuity-transitions": {
       "type": "local"
     }

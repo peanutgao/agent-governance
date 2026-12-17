@@ -58,7 +58,7 @@ class SkillsTest(unittest.TestCase):
         self.write_skill(self.source, "Release one")
         (self.source / "reference.md").write_text("Supporting content\n")
 
-    def command(self, *args, code=0, env_extra=None):
+    def command(self, *args, code=0, env_extra=None, use_home_env=False):
         env = dict(os.environ)
         for key in (
             "CLAUDE_CONFIG_DIR", "PI_CODING_AGENT_DIR", "XDG_CONFIG_HOME",
@@ -69,8 +69,13 @@ class SkillsTest(unittest.TestCase):
             env.pop(key, None)
         if env_extra:
             env.update(env_extra)
+        if use_home_env:
+            # --home 会忽略自定义工具目录，迁移场景改用隔离的用户目录环境变量。
+            env["HOME"] = env["USERPROFILE"] = str(self.home)
+        else:
+            args = (*args, "--home", str(self.home))
         result = subprocess.run(
-            [sys.executable, str(self.repo / "scripts/internal/skills.py"), *args, "--home", str(self.home)],
+            [sys.executable, str(self.repo / "scripts/internal/skills.py"), *args],
             capture_output=True, text=True, check=False, env=env,
         )
         self.assertEqual(result.returncode, code, result.stdout + result.stderr)
@@ -94,6 +99,7 @@ class SkillsTest(unittest.TestCase):
         self.assertIn("ys-project-governance", names)
         self.assertIn("ys-doc-gardening", names)
         self.assertIn("ys-ui-copy-discipline", names)
+        self.assertIn("ys-code-audit", names)
         self.assertNotIn("new-project-bootstrap", names)
         self.assertNotIn("project-governance", names)
         self.assertIn("superpowers", names)
@@ -225,6 +231,38 @@ class SkillsTest(unittest.TestCase):
         # rollback 恢复刚清理的完好项。
         self.command("rollback")
         self.assertTrue(self.target(".agents/skills", extra).is_dir())
+
+    @unittest.skipUnless(SYMLINKS_SUPPORTED, "requires symlink privilege")
+    def test_prune_preserves_old_targets_used_by_active_links_after_config_move(self):
+        bundle = "skill-bundle"
+        source = self.source.parent / bundle
+        self.write_skill(source, "Bundle", name=bundle)
+        shutil.copytree(self.source, source / NAME)
+        self.manifest.write_text(json.dumps({"skills": {NAME: {"type": "local"}, bundle: {"type": "local"}}}))
+        self.command("sync")
+
+        old = self.target(".claude/skills")
+        old_bundle = self.target(".claude/skills", bundle)
+        links = {self.target(".agents/skills"): old, self.target(".dsh/skills"): old_bundle / NAME}
+        for link, dest in links.items():
+            shutil.rmtree(link)
+            link.symlink_to(dest, target_is_directory=True)
+        moved = {"use_home_env": True, "env_extra": {"CLAUDE_CONFIG_DIR": str(self.home / ".new-claude")}}
+        self.command("sync", "--adopt-all", **moved)
+        self.command("status", **moved)
+        output = self.command("prune", **moved)
+        self.command("status", **moved)
+        state = json.loads((self.home / ".local/state/agent-governance/skills/state.json").read_text())
+        for path in (old, old_bundle):
+            self.assertIn(str(path), output)
+            self.assertIn(str(path), state["managed"])
+        for link in links:
+            self.assertTrue(link.is_symlink())
+            self.assertTrue((link / "SKILL.md").is_file())
+            link.unlink()
+        self.command("prune", **moved)
+        self.assertFalse(old.exists())
+        self.assertFalse(old_bundle.exists())
 
     def test_snapshot_retention_truncates_chain_cleanly(self):
         for step in range(1, 5):

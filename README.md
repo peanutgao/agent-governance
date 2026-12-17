@@ -15,7 +15,7 @@ docs/guides/                           # 跨项目 AI 上下文工程建设方�
 templates/project/AI-GOVERNANCE.md     # 项目仓库携带的公共治理快照模板
 templates/project/kit/                 # 语言无关的轻量自包含项目治理脚手架模板
 skills/                                # 全局 Skills 清单与仓内本机版本
-scripts/gov                            # 统一 CLI 入口（install / distribute / skills / check / project / verify / test）
+scripts/gov                            # 统一 CLI 入口（install / claude / distribute / skills / check / project / verify / test）
 scripts/bootstrap.sh                   # macOS / Linux 新设备远程一键部署入口
 scripts/bootstrap.ps1                  # Windows 原生 PowerShell 新设备远程一键部署入口
 scripts/check-commit-attribution.sh    # 独立单文件 commit 归属检查器（分发到 ~/.codex/ 与下游项目）
@@ -66,6 +66,10 @@ WorkBuddy 需要单独处理：它的用户级规则是 `<configDir>/rules/*.md`
 - 本机 `settings.json` 的 `env` 含凭据键，纳入快照意味着把凭据复制进备份目录。
 
 需要硬门禁时请自行在工具配置里接入（Claude Code 的 `PreToolUse` hook、Codex 的 `approval_policy` + `sandbox_mode`、Copilot 的 content exclusion）。本仓提供的是流程与边界约定，不是沙箱。
+
+## Claude 官方最佳实践与历史授权
+
+[Claude 官方最佳实践](https://claude.dev/blog/rethinking-claude-code-best-practices/)建议复查历史宽泛授权。运行 `bash scripts/gov claude` 可只读预览，增加 `--cleanup` 后逐项确认移除。交互式 `install` 完成后也会询问是否检查，默认跳过。清理范围由本仓定义，个人设置不进入分发或回滚快照。项目本地设置、恢复方式与权限隔离见[Claude Code 安全配置指南](docs/guides/claude-code.md)。
 
 ## Git 归属的执行点
 
@@ -129,6 +133,7 @@ L2 变更、非显然 Bug、需求变更门禁和独立方案复核的完整流�
 | 从零建项或重建项目骨架；明确要求设备或存量接入、老项目整理、跨仓治理 | [`ys-project-governance` Skill](skills/local/ys-project-governance/SKILL.md) |
 | 定期文档巡检、Spec 保鲜、过期 Todo 归档、豁免热点审计与规则做减法 | [`ys-doc-gardening` Skill](skills/local/ys-doc-gardening/SKILL.md) |
 | 生成/改写页面文案把关、组件描述槽位自查或清理存量页面冗余说明 | [`ys-ui-copy-discipline` Skill](skills/local/ys-ui-copy-discipline/SKILL.md) |
+| 并发审计项目代码质量，排查行为缺陷与可精简实现，给出分批整改计划 | [`ys-code-audit` Skill](skills/local/ys-code-audit/SKILL.md) |
 | L0 / 普通 L1 | 只读 `global/AGENTS.md` |
 
 ### 规则长度与路径门禁
@@ -155,9 +160,15 @@ bash scripts/gov project init --target /path/to/test-project --project-name test
 # 后续给已初始化的多端项目新增子端：
 bash scripts/gov project init --target /path/to/test-project --add-app test-project-client-android
 
-# 2. 团队成员克隆业务仓后启用本地 commit-msg 钩子（Spec 同步 + Commit 归属）
+# 2. 确认 <project> 是 Git 工作树根目录，再启用本地 commit-msg 钩子（Spec 同步 + Commit 归属）
 bash <project>/scripts/governance/install-hooks.sh
 ```
+
+新项目根和各端的 `CLAUDE.md` 用 `@AGENTS.md` 导入同目录规则。模板的 **Project V1** 在每个 PR 和 push 运行 `bash <project>/scripts/governance/verify.sh check-v1 --repo <project>`。先为所有 V1 配置真实命令、依赖与适合的运行器。缺少 V1、未配置或执行失败都会阻止这项检查通过，`doctor` 只诊断配置与环境。将该作业设为远端必过检查，并通过受控失败验证合并限制。存量项目的入口与 CI 由项目单独接入，快照同步不会覆盖。
+
+追加子端时，同名验证 profile 只有在工作目录和验证层级都匹配时才会沿用。若冲突，命令会在创建文件前停止并指出对应的 profile。
+
+项目门禁按首父历史应用 `specSync` 配置，从配置变更后的下一提交起生效。同一 PR 可以在后续提交补齐 Spec。合并后的推送检查按提交关联已合入目标分支的 PR，正文豁免只覆盖该 PR 引入的改动。
 
 - **高信号极简落盘**：只放全工具通用的 `<project>/AGENTS.md`（+ `<project>/CLAUDE.md` 与 `<project>/.github/copilot-instructions.md` 薄指针）、`<project>/AI-GOVERNANCE.md`、`<project>/governance.verify.json`（验证分层与异步重构建 profile 配置）、`<project>/docs/` 精简骨架（`overview.md`、`contracts/`、`architecture/tech-stack.md`、`specs/` 含源码/测试锚点与验收反例、`todos/` 完结归档至 `archive/`、`adr/`，按需可选 `generated/` 与 `references/`）、`<project>/.github/CODEOWNERS`（保护治理门禁与依赖清单）、`<project>/.github/PULL_REQUEST_TEMPLATE.md`、`<project>/.github/workflows/ai-governance.yml`，以及轻量门禁与验证脚本（`check-spec-sync.py` 支持可选 `moduleMappings` 与 `--audit-exempt`、`check-doc-links.py` 校验文档链接与 Spec 锚点、本仓同源的 `check-commit-attribution.sh` 与自包含 `verify.sh` / `verify.py`）。
 - **零自研语言解析器**：Design Token 防硬编码、组件二次封装防绕过由各端成熟原生 Linter（ESLint / Stylelint / Checkstyle / SwiftLint / Detekt 等）承接；`<project>/AI-GOVERNANCE.md` 后续升级统一继续使用下方的 `bash scripts/gov project sync`。从零建项按 `ys-project-governance` 的[六阶段建项流程](skills/local/ys-project-governance/references/new-project-stages.md)执行。
@@ -194,13 +205,13 @@ exec bash "$repo_root/scripts/check-commit-attribution.sh" --message "$1"
 
 ```bash
 # 治理仓入口
-bash scripts/gov verify <submit|status|logs|cancel|wait|list|doctor> [选项]
+bash scripts/gov verify <submit|check-v1|status|logs|cancel|wait|list|doctor> [选项]
 
 # 任意已部署设备全局入口（macOS / Linux / Windows 通用）
-python3 ~/.codex/gov-verify.py <submit|status|logs|cancel|wait|list|doctor> [选项]
+python3 ~/.codex/gov-verify.py <submit|check-v1|status|logs|cancel|wait|list|doctor> [选项]
 
 # 项目自包含入口（团队成员无需安装本仓）
-bash <project>/scripts/governance/verify.sh <submit|status|logs|cancel|wait|list|doctor> [选项]
+bash <project>/scripts/governance/verify.sh <submit|check-v1|status|logs|cancel|wait|list|doctor> [选项]
 ```
 
 在项目根目录的 `governance.verify.json` 写入实际验证命令，将对应 profile 设为 `configured: true`。`tier: V1` 仅支持同步执行且最多 60 秒。非即时 V2–V3 可异步提交，拿到 `job_id` 后即可结束本轮。修复编译错误、依赖构建产物或用户要求即时验证时，同步运行对应检查。

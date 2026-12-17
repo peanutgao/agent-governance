@@ -355,6 +355,32 @@ class TestVerifyCore(VerifyTestBase):
         self.assertEqual(timed["state"], "timeout")
         self.assertLess(elapsed, 8.0)
 
+    def test_project_v1_gate(self) -> None:
+        repo = init_git_repo(self.sandbox / "gate")
+        profiles = {"heavy": {"tier": "V3", "configured": False}}
+        config = {"schemaVersion": 1, "profiles": profiles}
+
+        def gate(expected_success):
+            write_verify_config(repo, config)
+            result = self.run_cli("check-v1", "--repo", str(repo))
+            self.assertEqual(result.returncode == 0, expected_success, result.stderr)
+
+        gate(False)
+        profiles["fast-check"] = {"configured": False, "command": []}
+        gate(False)
+        profiles["fast-check"] = {"command": ["echo", "Replace with real V1 fast check (<=60s)"]}
+        gate(False)
+        profiles["fast-check"]["command"] = py_cmd("open('ran', 'a').write('a')")
+        profiles["app-fast"] = {"tier": "V1", "configured": False}
+        gate(False)
+        self.assertFalse((repo / "ran").exists())
+        profiles["app-fast"] = {"tier": "V1", "command": py_cmd("raise SystemExit(7)")}
+        gate(False)
+        self.assertEqual((repo / "ran").read_text(), "a")
+        profiles["app-fast"]["command"] = py_cmd("open('ran', 'a').write('b')")
+        gate(True)
+        self.assertEqual((repo / "ran").read_text(), "aab")
+
     def test_v1_enforces_synchronous_mode_and_time_budget(self) -> None:
         repo = init_git_repo(self.sandbox / "repo-v1")
         command = py_cmd("print('fast check passed')")
@@ -493,6 +519,42 @@ class TestVerifyCore(VerifyTestBase):
         # Still unborn HEAD!
         self.assertNotEqual(run_git(unborn, "rev-parse", "--verify", "-q", "HEAD", check=False).returncode, 0)
         self.assertEqual(run_git(unborn, "status", "--porcelain").stdout, unborn_status_before)
+
+    def test_snapshot_uses_current_tracking_and_worktree_content(self) -> None:
+        repo = init_git_repo(
+            self.sandbox / "repo-index",
+            files={"local.cfg": "original\n", "run.sh": "original\n"},
+        )
+        run_git(repo, "rm", "--cached", "local.cfg")
+        (repo / ".gitignore").write_text("*.cfg\n", encoding="utf-8")
+        (repo / "local.cfg").write_text("local only\n", encoding="utf-8")
+        (repo / "sample[1].cfg").write_text("tracked\n", encoding="utf-8")
+        (repo / "sample1.cfg").write_text("ignored\n", encoding="utf-8")
+        replaced = repo / "file.cfg"
+        replaced.write_text("tracked\n", encoding="utf-8")
+        run_git(repo, "--literal-pathspecs", "add", "-f", "sample[1].cfg", "file.cfg")
+        replaced.unlink()
+        replaced.mkdir()
+        (replaced / "nested.txt").write_text("ignored\n", encoding="utf-8")
+
+        run_git(repo, "config", "core.filemode", "false")
+        run_git(repo, "update-index", "--chmod=+x", "run.sh")
+        run_git(repo, "update-index", "--assume-unchanged", "run.sh")
+        (repo / "run.sh").write_text("worktree\n", encoding="utf-8")
+        if os.name != "nt":
+            (repo / "line\rbreak.cfg").write_text("tracked\n", encoding="utf-8")
+            run_git(repo, "add", "-f", "line\rbreak.cfg")
+
+        tree, _ = verify_mod.snapshot_tree_non_invasive(repo, self.state_dir / "hooks")
+        names = run_git(repo, "ls-tree", "-r", "--name-only", tree).stdout.splitlines()
+        self.assertNotIn("local.cfg", names)
+        self.assertNotIn("sample1.cfg", names)
+        self.assertNotIn("file.cfg/nested.txt", names)
+        self.assertIn("sample[1].cfg", names)
+        self.assertTrue(run_git(repo, "ls-tree", tree, "run.sh").stdout.startswith("100755 "))
+        self.assertEqual(run_git(repo, "show", f"{tree}:run.sh").stdout, "worktree\n")
+        if os.name != "nt":
+            self.assertEqual(run_git(repo, "show", f"{tree}:line\rbreak.cfg").stdout, "tracked\n")
 
     def test_05_snapshot_immutability_after_edits_and_worktree_removal(self) -> None:
         main_repo = init_git_repo(self.sandbox / "repo-imm", files={"marker.txt": "base\n"})
@@ -1160,8 +1222,16 @@ sys.exit(2)
         self.assertIn("push", err_unpushed["error"].lower())
         self.assertEqual(len(json.loads(mock_state.read_text(encoding="utf-8"))["dispatches"]), 0)
 
-        # Push -> dispatch succeeds cleanly with remote_ci_trusted!
         run_git(repo, "push", "origin", "main")
+        run_git(repo, "config", "status.showUntrackedFiles", "no")
+        untracked = repo / "new.py"
+        untracked.write_text("print('untracked')\n", encoding="utf-8")
+        err_untracked, _ = self.run_json("submit", "--profile", "V2", "--repo", str(repo), env_extra=ci_env, expected_code=1)
+        self.assertIn("dirty", err_untracked["error"].lower())
+        self.assertEqual(json.loads(mock_state.read_text(encoding="utf-8"))["dispatches"], [])
+        untracked.unlink()
+
+        # Clean pushed tree -> dispatch succeeds with remote_ci_trusted!
         j_ci, _ = self.run_json("submit", "--profile", "V2", "--repo", str(repo), env_extra=ci_env, expected_code=0)
         self.assertTrue(j_ci["durable"])
         self.assertEqual(j_ci["executor"], "ci-dispatch")
@@ -1700,23 +1770,30 @@ elif action == "logs":
 
     def test_18_sync_runs_in_same_worktree_are_serialized(self) -> None:
         repo = init_git_repo(self.sandbox / "repo-sync-lock")
+        linked = self.sandbox / "repo-sync-linked"
+        run_git(repo, "worktree", "add", "--detach", str(linked))
         started = self.sandbox / "sync-lock-started"
-        write_verify_config(
+        release = self.sandbox / "sync-lock-release"
+        config = write_verify_config(
             repo,
             {
                 "schemaVersion": 1,
                 "executor": {"type": "local-slot"},
                 "profiles": {
+                    "V1": {"command": py_cmd("print('ok')")},
                     "V3": {
                         "mode": "sync",
                         "command": py_cmd(
-                            f"import pathlib, time; pathlib.Path({str(started)!r}).write_text('x'); time.sleep(3)"
+                            "import pathlib, time\n"
+                            f"pathlib.Path({str(started)!r}).touch()\n"
+                            f"while not pathlib.Path({str(release)!r}).exists(): time.sleep(0.05)"
                         ),
                         "timeoutSeconds": 30,
                     }
                 },
             },
         )
+        shutil.copyfile(config, linked / config.name)
         first = subprocess.Popen(
             [sys.executable, str(VERIFY_SCRIPT), "submit", "--profile", "V3", "--repo", str(repo), "--json"],
             cwd=str(self.sandbox),
@@ -1734,7 +1811,16 @@ elif action == "logs":
                 "submit", "--profile", "V3", "--repo", str(repo), expected_code=verify_mod.DEFERRED_EXIT_CODE
             )
             self.assertEqual(second["state"], "deferred")
+            other_state, _ = self.run_json(
+                "submit", "--profile", "V1", "--repo", str(repo),
+                env_extra={verify_mod.STATE_DIR_ENV: str(self.sandbox / "other-state")},
+                expected_code=verify_mod.DEFERRED_EXIT_CODE,
+            )
+            self.assertEqual(other_state["state"], "deferred")
+            independent, _ = self.run_json("submit", "--profile", "V1", "--repo", str(linked))
+            self.assertEqual(independent["state"], "passed")
         finally:
+            release.touch()
             out, err = first.communicate(timeout=60)
         self.assertEqual(first.returncode, 0, err)
         self.assertEqual(json.loads(out)["state"], "passed")

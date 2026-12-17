@@ -38,7 +38,7 @@ try {
 
 - `~/.codex/AGENTS.md`：全局通用 AI 开发约束；
 - `~/.codex/check-commit-attribution.sh`：commit 归属检查器，可复制进项目仓库；
-- `~/.codex/gov-verify.py`：独立零外部依赖的可移植验证队列 CLI（支持 macOS / Linux / Windows，新机部署后可直接运行 `python3 ~/.codex/gov-verify.py <submit|status|logs|cancel|wait|list|doctor>`）；
+- `~/.codex/gov-verify.py`：独立零外部依赖的可移植验证队列 CLI（支持 macOS / Linux / Windows，新机部署后可直接运行 `python3 ~/.codex/gov-verify.py <submit|check-v1|status|logs|cancel|wait|list|doctor>`）；
 - `~/.claude/CLAUDE.md`、`~/.pi/agent/AGENTS.md`、`~/.config/opencode/AGENTS.md`、`~/.dsh/AGENTS.md`、`~/.commandcode/AGENTS.md`、`~/.omp/agent/AGENTS.md`、`~/.config/zed/AGENTS.md`、`~/.config/amp/AGENTS.md`、`~/.gemini/AGENTS.md`：Unix 上是指向真源的软链，Windows 上是普通文件副本；
 - `~/.copilot/copilot-instructions.md`：GitHub Copilot CLI 的个人级入口（内容副本，它不读 AGENTS.md）；
 - `~/.workbuddy-ai/rules/agent-governance.md`：WorkBuddy 用户级规则（带 frontmatter，是生成文件不是软链）；
@@ -52,6 +52,8 @@ try {
 不要直接编辑这些分发文件；它们会被下次分发覆盖。要修改全局约束，回到 `agent-governance` 修改、提交并推送。
 
 个人配置放在 `~/.claude/settings.json`、`settings.local.json` 和其他本机配置中，分发脚本不碰。不要把 token、API key 或个人 memory 提交进任何仓库。
+
+按 [Claude 官方最佳实践](https://claude.dev/blog/rethinking-claude-code-best-practices/)，交互安装结束后可选择检查旧的宽泛授权。默认跳过，清理时逐项询问。也可单独运行 `bash scripts/gov claude` 只读检查或 `bash scripts/gov claude --cleanup` 交互清理。详见[候选清单和恢复步骤](docs/guides/claude-code.md)。
 
 ## 已有设备更新
 

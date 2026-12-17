@@ -467,6 +467,13 @@ def prune(skills, roots, store, state):
     if not retained:
         print("没有可清理的已移除 Skill。")
         return 0
+    # 工具目录迁移后，其他工具的入口可能仍链接到旧副本或其子目录。
+    referenced = {}
+    for target in plan:
+        if target.path.is_symlink():
+            resolved = target.path.resolve()
+            for path in (resolved, *resolved.parents):
+                referenced[path] = target.path
     changes = []
     conflicts = []
     for raw_path in retained:
@@ -476,6 +483,8 @@ def prune(skills, roots, store, state):
         if actual is None:
             print(f"prune-ref {path}")
             changes.append((path, None, None))
+        elif actual == expected and path in referenced:
+            print(f"retained  {path}（仍被软链 {referenced[path]} 引用）")
         elif actual == expected:
             print(f"prune     {path}")
             changes.append((path, None, actual))

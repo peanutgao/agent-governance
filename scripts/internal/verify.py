@@ -22,7 +22,7 @@ import tempfile
 import time
 import uuid
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence, Set, Tuple, TypeVar
+from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence, Set, Tuple, TypeVar, Union
 from urllib.parse import urlsplit
 
 sys.dont_write_bytecode = True
@@ -172,43 +172,33 @@ def run_git(
     cwd: Optional[Path] = None,
     hooks_dir: Optional[Path] = None,
     env_extra: Optional[Dict[str, str]] = None,
-    input_text: Optional[str] = None,
+    input_data: Optional[Union[str, bytes]] = None,
+    binary: bool = False,
     check: bool = True,
     timeout: float = 120.0,
 ) -> subprocess.CompletedProcess:
     env = git_env(env_extra)
     if hooks_dir is not None:
         hooks_dir.mkdir(parents=True, exist_ok=True)
-        cmd = ["git", "-c", f"core.hooksPath={str(hooks_dir)}", *args]
+    hooks = contextlib.nullcontext(hooks_dir) if hooks_dir is not None else tempfile.TemporaryDirectory(prefix="gov-verify-hooks-")
+    with hooks as active_hooks:
+        cmd = ["git", "-c", f"core.hooksPath={active_hooks}", *args]
         proc = subprocess.run(
             cmd,
             cwd=str(cwd) if cwd is not None else None,
             env=env,
-            input=input_text,
+            input=input_data,
             capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
+            text=not binary,
+            encoding=None if binary else "utf-8",
+            errors=None if binary else "replace",
             timeout=timeout,
             check=False,
         )
-    else:
-        with tempfile.TemporaryDirectory(prefix="gov-verify-hooks-") as tmp_hooks:
-            cmd = ["git", "-c", f"core.hooksPath={tmp_hooks}", *args]
-            proc = subprocess.run(
-                cmd,
-                cwd=str(cwd) if cwd is not None else None,
-                env=env,
-                input=input_text,
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                timeout=timeout,
-                check=False,
-            )
     if check and proc.returncode != 0:
         detail = (proc.stderr or proc.stdout or "").strip()
+        if isinstance(detail, bytes):
+            detail = detail.decode("utf-8", errors="replace")
         raise VerifyError(f"git command failed ({' '.join(args[:4])}): {detail}")
     return proc
 
@@ -847,8 +837,9 @@ def worker_lock_path(state_dir: Path, repo_id: str) -> Path:
     return state_dir / "locks" / f"{repo_id}.worker.lock"
 
 
-def sync_lock_path(state_dir: Path, repo_id: str, worktree_id: str) -> Path:
-    return state_dir / "locks" / f"{repo_id}.{worktree_id}.sync.lock"
+def sync_lock_path(git_common_dir: Path, worktree_id: str) -> Path:
+    # 不同窗口可使用不同的状态目录，但必须共用同一把工作树锁。
+    return git_common_dir / "gov-verify-locks" / f"{worktree_id}.sync.lock"
 
 
 def dispatch_lock_path(state_dir: Path, idem_key: str) -> Path:
@@ -1114,24 +1105,17 @@ def snapshot_tree_non_invasive(repo_root: Path, hooks_dir: Path) -> Tuple[str, O
         # IMPORTANT: Do NOT pre-create the index file; Git treats a 0-byte index file as corrupt.
         index_file = str(Path(tmp_dir) / "index")
         idx_env = {"GIT_INDEX_FILE": index_file}
-        if head_commit:
-            run_git(["read-tree", "HEAD"], cwd=repo_root, hooks_dir=hooks_dir, env_extra=idx_env)
-        run_git(["add", "-A"], cwd=repo_root, hooks_dir=hooks_dir, env_extra=idx_env)
-        # add -A 不收被忽略的路径：真实索引里已跟踪（含强制添加）的被忽略文件按工作区内容补进快照。
-        forced_proc = run_git(
-            ["ls-files", "-z", "--cached", "--ignored", "--exclude-standard"],
+        # 真实索引决定跟踪范围和文件模式。仅传递条目，避免 assume-unchanged 等标记掩盖工作区修改。
+        entries = run_git(["ls-files", "--stage", "-z"], cwd=repo_root, hooks_dir=hooks_dir, binary=True)
+        run_git(
+            ["update-index", "-z", "--index-info"],
             cwd=repo_root,
             hooks_dir=hooks_dir,
+            env_extra=idx_env,
+            input_data=entries.stdout,
+            binary=True,
         )
-        forced_paths = [p for p in forced_proc.stdout.split("\0") if p and os.path.lexists(repo_root / p)]
-        if forced_paths:
-            run_git(
-                ["add", "-f", "--pathspec-from-file=-", "--pathspec-file-nul"],
-                cwd=repo_root,
-                hooks_dir=hooks_dir,
-                env_extra=idx_env,
-                input_text="\0".join(forced_paths),
-            )
+        run_git(["add", "-A"], cwd=repo_root, hooks_dir=hooks_dir, env_extra=idx_env)
         tree_proc = run_git(["write-tree"], cwd=repo_root, hooks_dir=hooks_dir, env_extra=idx_env)
         tree_hash = tree_proc.stdout.strip()
         if not tree_hash:
@@ -1593,7 +1577,7 @@ def prune_old_snapshots(
         ["--git-dir", str(git_common_dir), "update-ref", "--stdin"],
         cwd=hooks_dir.parent,
         hooks_dir=hooks_dir,
-        input_text=stdin_payload,
+        input_data=stdin_payload,
         check=False,
     )
 
@@ -1642,7 +1626,7 @@ class SyncExecutor(BaseExecutor):
 
     def dispatch(self, job_ctx: JobContext) -> Tuple[Dict[str, Any], bool]:
         # 同步验证直接在真实工作树里运行：同一工作树串行，取不到锁标 deferred，不排队重试。
-        lock = KernelLock(sync_lock_path(self.state_dir, job_ctx.repo.repo_id, job_ctx.repo.worktree_id))
+        lock = KernelLock(sync_lock_path(job_ctx.repo.git_common_dir, job_ctx.repo.worktree_id))
         if not lock.try_acquire():
             raise VerifyError(
                 "Another synchronous verification is running in this worktree; this run is deferred "
@@ -2101,7 +2085,7 @@ class CIExecutor(BaseExecutor):
         tree_proc = run_git(["rev-parse", f"{commit_sha}^{{tree}}"], cwd=repo.repo_root, hooks_dir=hooks_dir)
         tree_hash = tree_proc.stdout.strip()
 
-        status_proc = run_git(["status", "--porcelain"], cwd=repo.repo_root, hooks_dir=hooks_dir)
+        status_proc = run_git(["status", "--porcelain", "--untracked-files=all"], cwd=repo.repo_root, hooks_dir=hooks_dir)
         if status_proc.stdout.strip():
             raise VerifyError(
                 "Working tree is dirty (uncommitted or untracked changes exist). "
@@ -3017,29 +3001,48 @@ def cmd_submit(args: argparse.Namespace) -> int:
         raise VerifyError(
             f"Invalid {CONFIG_FILENAME}:\n" + "\n".join(f"  - {e}" for e in errors)
         )
-    state_dir = resolve_state_dir(config, repo)
-
     profiles = config["profiles"]
-    if args.profile not in profiles:
-        available = ", ".join(sorted(profiles.keys()))
-        raise VerifyError(f"Profile {args.profile!r} not found in {CONFIG_FILENAME}. Available: {available}")
+    if args.subcommand == "check-v1":
+        names = [name for name, profile in profiles.items() if profile["tier"] == "V1"]
+        if not names:
+            raise VerifyError("No V1 profiles configured. Define a synchronous V1 check.")
+        for name in names:
+            profile = profiles[name]
+            command = profile["command"]
+            if not profile["configured"] or (command[:1] == ["echo"] and len(command) == 2
+                                             and command[1].startswith("Replace with real V1 ")):
+                raise VerifyError(f"Configure a real V1 command for {name!r} before running check-v1.")
+        for name in names:
+            result = submit_profile(repo, config, name, "sync", False)
+            if result:
+                return result
+        return 0
+    return submit_profile(repo, config, args.profile, args.mode, args.as_json)
 
-    profile = profiles[args.profile]
+
+def submit_profile(repo: RepoIdentity, config: Dict[str, Any], name: str, mode: str, as_json: bool) -> int:
+    state_dir = resolve_state_dir(config, repo)
+    profiles = config["profiles"]
+    if name not in profiles:
+        available = ", ".join(sorted(profiles.keys()))
+        raise VerifyError(f"Profile {name!r} not found in {CONFIG_FILENAME}. Available: {available}")
+
+    profile = profiles[name]
     if not profile["configured"]:
         raise VerifyError(
-            f"Profile {args.profile!r} is not configured (\"configured\": false in {CONFIG_FILENAME}). "
-            f"Configure real verification commands for {args.profile!r} and set \"configured\": true before submitting."
+            f"Profile {name!r} is not configured (\"configured\": false in {CONFIG_FILENAME}). "
+            f"Configure real verification commands for {name!r} and set \"configured\": true before submitting."
         )
 
-    effective_mode = profile["mode"] if args.mode == "auto" else args.mode
+    effective_mode = profile["mode"] if mode == "auto" else mode
     if profile["tier"] == "V1" and effective_mode != "sync":
-        raise VerifyError(f"Profile {args.profile!r}: V1 requires sync mode.")
+        raise VerifyError(f"Profile {name!r}: V1 requires sync mode.")
     if effective_mode == "sync" and not profile["command"]:
-        raise VerifyError(f"Profile {args.profile!r} has an empty command list and cannot run in sync mode.")
+        raise VerifyError(f"Profile {name!r} has an empty command list and cannot run in sync mode.")
 
     exec_type = config["executor"]["type"]
     if effective_mode == "async" and exec_type == "local-slot" and not profile["command"]:
-        raise VerifyError(f"Profile {args.profile!r} has an empty command list and cannot run on local-slot.")
+        raise VerifyError(f"Profile {name!r} has an empty command list and cannot run on local-slot.")
 
     conn = open_db(state_dir)
     try:
@@ -3062,7 +3065,7 @@ def cmd_submit(args: argparse.Namespace) -> int:
 
         row, deduplicated = executor.dispatch(ctx)
         payload = public_job_payload(row, deduplicated=deduplicated)
-        emit_output(payload, as_json=args.as_json, human_lines=format_job_human(payload))
+        emit_output(payload, as_json=as_json, human_lines=format_job_human(payload))
 
         if effective_mode == "sync":
             if row["state"] == "passed":
@@ -3376,6 +3379,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_submit.add_argument("--force", action="store_true", help="Compatibility option; completed jobs always run again.")
     p_submit.add_argument("--json", action="store_true", dest="as_json", help="Emit JSON output.")
     p_submit.set_defaults(handler=cmd_submit)
+
+    p_v1 = sub.add_parser("check-v1", help="Run all configured V1 checks synchronously, failing on missing setup.")
+    p_v1.add_argument("--repo", default=None, help="Target repository path (default: current directory).")
+    p_v1.set_defaults(handler=cmd_submit)
 
     p_status = sub.add_parser("status", help="Inspect current job status (polling executor if active).")
     p_status.add_argument("job_id", help="Job ID.")

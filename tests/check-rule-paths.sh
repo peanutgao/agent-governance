@@ -3,6 +3,9 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+KIT=templates/project/kit/scripts/governance
+source "$ROOT_DIR/$KIT/_python.sh"
+PY_CMD="$(resolve_gov_python)"
 TMP_BASE="${TMPDIR:-/tmp}"
 TMP_BASE="${TMP_BASE%/}"
 TEST_ROOT="$(mktemp -d "$TMP_BASE/agent-governance-rule-paths.XXXXXX")"
@@ -27,6 +30,8 @@ make_fixture() {
   local name="$1"
   local repo="$TEST_ROOT/$name"
   mkdir -p "$repo/scripts/internal" "$repo/global" "$repo/templates/project" "$repo/skills/local/ai-change-flow/references"
+  mkdir -p "$repo/$KIT"
+  cp "$ROOT_DIR/$KIT/"{_python.sh,check-doc-links.py} "$repo/$KIT/"
   cp "$ROOT_DIR/scripts/gov" "$repo/scripts/gov"
   cp "$ROOT_DIR/scripts/internal/check-rule-paths.sh" "$repo/scripts/internal/check-rule-paths.sh"
   printf 'placeholder\n' >"$repo/AGENTS.md"
@@ -62,7 +67,8 @@ else
 fi
 
 # 2.5 docs/ 围栏代码、archive/ 跳过、?query 链接与下游路径示例不得误报。
-mkdir -p "$repo/docs/specs/demo" "$repo/docs/todos/archive"
+mkdir -p "$repo/docs/specs/demo" "$repo/docs/todos/archive" "$repo/docs/guides"
+printf 'Code-Anchors: `example/src/main.py`\n' >"$repo/docs/guides/example.md"
 cat >"$repo/docs/specs/demo/spec.md" <<'EOF'
 # Demo Spec
 - **Code-Anchors**: `global/AGENTS.md:1` (entry)
@@ -85,6 +91,53 @@ if bash "$repo/scripts/gov" check paths >"$TEST_ROOT/valid-docs.out" 2>&1; then
 else
   cat "$TEST_ROOT/valid-docs.out" >&2 || true
   report docs-fence-archive-query-pass 0
+fi
+
+# 规则仓与脚手架对同一批链接应给出相同结论。校验 --list，防止跳过复杂路径后空过。
+repo="$(make_fixture shared-links)"
+mkdir -p "$repo/docs/specs"
+printf 'notes\n' >"$repo/global/notes(v2).md"
+printf '[指南](global/notes(v2).md "版本 2")\n' >"$repo/AGENTS.md"
+printf '[notes]: ../../global/notes(v2).md\n' >"$repo/docs/specs/active.md"
+kit_check() { "$PY_CMD" "$repo/$KIT/check-doc-links.py" --root "$repo" "$@"; }
+if bash "$repo/scripts/gov" check paths && kit_check &&
+  bash "$repo/scripts/gov" check paths --list >"$TEST_ROOT/rules-list.out" &&
+  kit_check --list >"$TEST_ROOT/kit-list.out" &&
+  [[ "$(grep -Fc 'global/notes(v2).md' "$TEST_ROOT/rules-list.out")" == 2 ]] &&
+  [[ "$(grep -Fc 'global/notes(v2).md' "$TEST_ROOT/kit-list.out")" == 2 ]]; then
+  report balanced-link-targets 1
+else
+  report balanced-link-targets 0
+fi
+
+# Windows Git Bash 的 ln -s 可能复制文件，仅对真正的软链执行此检查。
+printf 'outside\n' >"$TEST_ROOT/outside.md"
+if ln -s "$TEST_ROOT/outside.md" "$repo/global/manual.md" 2>/dev/null && [[ -L "$repo/global/manual.md" ]]; then
+  printf '[手册](global/manual.md)\n' >>"$repo/AGENTS.md"
+  if ! bash "$repo/scripts/gov" check paths >"$TEST_ROOT/rules-link.out" 2>&1 &&
+    ! kit_check >"$TEST_ROOT/kit-link.out" 2>&1 &&
+    grep -q 'global/manual.md' "$TEST_ROOT/rules-link.out" &&
+    grep -q 'global/manual.md' "$TEST_ROOT/kit-link.out"; then
+    report external-leaf-symlink-rejected 1
+  else
+    report external-leaf-symlink-rejected 0
+  fi
+fi
+
+# 限定文件名的递归 glob 不能误剪同级活跃文档，显式 /** 仍应排除整棵子树。
+repo="$(make_fixture ignore-globs)"
+mkdir -p "$repo/docs/specs/legacy"
+printf '{"docLinks":{"ignoreGlobs":["**/p*.md","docs/specs/legacy/**"]}}\n' >"$repo/governance.config.json"
+printf '[active](missing-active.md)\n' >"$repo/docs/specs/active.md"
+printf '[post](missing-post.md)\n' >"$repo/docs/specs/post.md"
+printf '[old](missing-old.md)\n' >"$repo/docs/specs/legacy/old.md"
+if ! kit_check >"$TEST_ROOT/globs.out" 2>&1 &&
+  grep -q 'missing-active.md' "$TEST_ROOT/globs.out" &&
+  ! grep -Eq 'missing-(post|old).md' "$TEST_ROOT/globs.out"; then
+  report filename-glob-preserves-active-docs 1
+else
+  cat "$TEST_ROOT/globs.out" >&2
+  report filename-glob-preserves-active-docs 0
 fi
 
 # 3. 仓内不存在的相对路径、断链、坏锚点与越界逃逸（含 docs/specs 与 docs/guides）必须被拦下。

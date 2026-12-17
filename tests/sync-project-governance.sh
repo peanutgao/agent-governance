@@ -217,6 +217,39 @@ else
   failures=$((failures + 1))
 fi
 
+# 在同目录暂存完成时插入一次人工写入，无需依赖时间窗口。
+mkdir -p "$TEST_ROOT/race-bin" "$TEST_ROOT/race/plain"
+cat >"$TEST_ROOT/race-bin/cp" <<'SH'
+#!/usr/bin/env bash
+set -eu
+"$REAL_CP" "$@"
+if [[ "${2:-}" == */final.md ]]; then
+  printf 'manual edit\n' >>"$RACE_DEST"
+fi
+SH
+chmod +x "$TEST_ROOT/race-bin/cp"
+real_cp="$(command -v cp)"
+for race in create edit git-edit; do
+  race_path="$TEST_ROOT/race/plain"
+  if [[ "$race" == git-edit ]]; then
+    race_path="$resync_repo/target/proj-a"
+  fi
+  race_dest="$race_path/AI-GOVERNANCE.md"
+  if [[ "$race" != create ]]; then
+    cp "$TEST_ROOT/proj-backend/AI-GOVERNANCE.md" "$race_dest"
+  fi
+  if PATH="$TEST_ROOT/race-bin:$PATH" REAL_CP="$real_cp" RACE_DEST="$race_dest" \
+      bash "$resync_repo/scripts/gov" project sync --root "$(dirname "$race_path")" --repos "$(basename "$race_path")" \
+      >"$TEST_ROOT/race-$race.out" 2>&1 || ! grep -q '^manual edit$' "$race_dest"; then
+    printf 'FAIL refuse-concurrent-%s\n' "$race" >&2
+    cat "$TEST_ROOT/race-$race.out" >&2
+    failures=$((failures + 1))
+  else
+    printf 'PASS refuse-concurrent-%s\n' "$race"
+  fi
+done
+git -C "$resync_repo/target/proj-a" checkout -q -- AI-GOVERNANCE.md
+
 # 本地治理仓落后 origin/main 时必须拒绝同步旧版快照。
 git -C "$resync_repo" checkout -q HEAD~1
 if bash "$resync_repo/scripts/gov" project sync --root "$resync_repo/target" --repos proj-a >"$TEST_ROOT/behind.out" 2>&1; then

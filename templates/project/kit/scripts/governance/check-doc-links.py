@@ -418,7 +418,7 @@ def discover_doc_files(root: Path, cfg: Dict[str, Any]) -> Tuple[List[Path], Lis
         raise ValueError("governance.config.json 的 `docLinks` 必须是 JSON 对象。")
 
     ignore_globs = list(DEFAULT_IGNORE_GLOBS) + require_str_list(doc_cfg, "ignoreGlobs")
-    recursive_ignore_globs = [g for g in ignore_globs if "**" in g]
+    subtree_globs = [g for g in ignore_globs if g.endswith("/**")]
     extra_files = require_str_list(doc_cfg, "extraFiles")
 
     apps_raw = cfg.get("apps", [])
@@ -475,8 +475,8 @@ def discover_doc_files(root: Path, cfg: Dict[str, Any]) -> Tuple[List[Path], Lis
                 if dn in PRUNE_DIR_NAMES:
                     continue
                 sub_dir = f"{cur_rel}/{dn}" if cur_rel else dn
-                # 仅当含 `**` 的递归忽略规则能覆盖该目录任意深度时才剪枝，避免 `dir/*.md` 误剪子目录。
-                if recursive_ignore_globs and matches_any(f"{sub_dir}/__p1__/__p2__/placeholder.md", recursive_ignore_globs):
+                # 只有以 /** 结尾的规则能证明整个子树都被忽略，其余规则逐文件判断。
+                if matches_any(sub_dir, subtree_globs):
                     continue
                 kept_dirs.append(dn)
             dirnames[:] = kept_dirs
@@ -539,7 +539,12 @@ def check_repo(root: Path) -> Dict[str, Any]:
     resolved_root = root.resolve()
     cfg = load_config(resolved_root)
     files, apps = discover_doc_files(resolved_root, cfg)
+    return check_documents(resolved_root, files, apps)
 
+
+def check_documents(
+    resolved_root: Path, files: Sequence[Path], apps: Sequence[str] = (), *, check_anchors: bool = True
+) -> Dict[str, Any]:
     entries: List[Dict[str, Any]] = []
     missing: List[Dict[str, Any]] = []
 
@@ -610,7 +615,7 @@ def check_repo(root: Path) -> Dict[str, Any]:
                         record_link(rel_doc, doc_path, lineno, ref_target, "ref-link")
 
             # 2. 结构化锚点字段（Code-Anchors / Test-Anchors / Related Spec）
-            am = ANCHOR_LINE_RE.match(line)
+            am = ANCHOR_LINE_RE.match(line) if check_anchors else None
             if am:
                 kind = am.group(1).lower()
                 for tok in parse_anchor_tokens(am.group(2)):

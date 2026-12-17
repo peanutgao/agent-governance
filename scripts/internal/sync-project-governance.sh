@@ -162,9 +162,8 @@ snapshot_is_generated() {
   [[ "$stated" == "$actual" ]]
 }
 
-for repo in "${REPOS[@]}"; do
-  repo_path="$TARGET_ROOT/$repo"
-  dest="$repo_path/AI-GOVERNANCE.md"
+validate_snapshot() {
+  local repo_path="$1" dest="$1/AI-GOVERNANCE.md" project_status
   if [[ "$repo_path" -ef "$REPO_DIR" ]]; then
     printf '错误: 禁止把项目治理快照写入治理仓自身: %s\n' "$repo_path" >&2
     exit 1
@@ -195,6 +194,42 @@ for repo in "${REPOS[@]}"; do
     printf '错误: 快照不是自洽的脚本产物（可能含人工改动），非 Git 项目无法恢复，拒绝覆盖: %s\n' "$dest" >&2
     exit 1
   fi
+}
+
+# 同目录发布新文件时，如果目标在预检后出现，禁止替换它。
+publish_new_snapshot() {
+  local py_cmd=python3
+  case "$(uname -s)" in
+    MINGW*|MSYS*) py_cmd=python ;;
+  esac
+  command -v "$py_cmd" >/dev/null 2>&1 || py_cmd=python
+  "$py_cmd" - "$1" "$2" <<'PY'
+import os
+import sys
+
+source, target = sys.argv[1:]
+try:
+    if os.name == "nt":
+        os.rename(source, target)
+    else:
+        os.link(source, target)
+        os.unlink(source)
+except FileExistsError:
+    sys.exit(f"错误: 同步期间出现新快照，拒绝覆盖: {target}")
+except OSError as exc:
+    sys.exit(f"错误: 无法发布快照: {exc}")
+PY
+}
+
+snapshot_existed=()
+for repo in "${REPOS[@]}"; do
+  repo_path="$TARGET_ROOT/$repo"
+  if [[ -f "$repo_path/AI-GOVERNANCE.md" ]]; then
+    snapshot_existed+=(1)
+  else
+    snapshot_existed+=(0)
+  fi
+  validate_snapshot "$repo_path"
 done
 
 if [[ "$real_repositories" == 1 ]]; then
@@ -271,8 +306,9 @@ if grep -q '__BASELINE_' "$tmp_dir/final.md"; then
 fi
 
 mismatch=0
-for repo in "${REPOS[@]}"; do
-  dest="$TARGET_ROOT/$repo/AI-GOVERNANCE.md"
+for i in "${!REPOS[@]}"; do
+  repo_path="$TARGET_ROOT/${REPOS[$i]}"
+  dest="$repo_path/AI-GOVERNANCE.md"
   if [[ "$mode" == "check" ]]; then
     if [[ ! -f "$dest" ]]; then
       printf '不一致: %s 不存在\n' "$dest" >&2
@@ -284,22 +320,17 @@ for repo in "${REPOS[@]}"; do
       printf '✓ %s\n' "$dest"
     fi
   elif ! cmp -s "$tmp_dir/final.md" "$dest"; then
-    # 写前再校验一次：仍然只允许覆盖「自洽的脚本产物」。前置循环已经放行过一次，
-    # 这里防的是两个循环之间被人改动，而不是重复拒绝自己的产物。
-    if [[ "$real_repositories" == 1 ]] && git -C "$TARGET_ROOT/$repo" rev-parse --git-dir >/dev/null 2>&1; then
-      project_status="$(git -C "$TARGET_ROOT/$repo" status --porcelain --untracked-files=all -- AI-GOVERNANCE.md)"
-      if [[ -n "$project_status" ]] && ! snapshot_is_generated "$dest"; then
-        printf '错误: 快照在同步期间被人工修改: %s\n' "$dest" >&2
-        exit 1
-      fi
-    fi
-    staged_file="$(mktemp "$TARGET_ROOT/$repo/.governance.XXXXXX")"
+    staged_file="$(mktemp "$repo_path/.governance.XXXXXX")"
     cp -p "$tmp_dir/final.md" "$staged_file"
-    if [[ -L "$TARGET_ROOT/$repo" || -L "$dest" || ( -e "$dest" && ! -f "$dest" ) ]]; then
-      printf '错误: 快照路径在同步期间变化: %s\n' "$dest" >&2
+    validate_snapshot "$repo_path"
+    if [[ "${snapshot_existed[$i]}" == 0 ]]; then
+      publish_new_snapshot "$staged_file" "$dest"
+    elif [[ -f "$dest" ]]; then
+      mv -f "$staged_file" "$dest"
+    else
+      printf '错误: 快照在同步期间被移除: %s\n' "$dest" >&2
       exit 1
     fi
-    mv -f "$staged_file" "$dest"
     staged_file=
     printf '已更新: %s\n' "$dest"
   fi

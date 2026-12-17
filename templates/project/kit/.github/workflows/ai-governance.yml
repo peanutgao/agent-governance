@@ -54,9 +54,11 @@ jobs:
             exit 0
           fi
 
+          if [[ "$EVENT_NAME" == "push" ]]; then
+            unset PR_BODY
+          fi
           if [[ "$EVENT_NAME" == "push" && -n "${GITHUB_REPOSITORY:-}" ]]; then
-            # push 事件不带 PR 正文：取本次推送主线提交所关联 PR 的正文（一次推送可能合入多个 PR）。
-            # 这些 PR 已在自身检查中按正文放行，合并后的检查沿用同一组豁免；查询不可用时只认提交说明里的豁免。
+            # 保留首父提交与关联 PR 的对应关系，避免一条豁免放行同次推送的其他改动。
             if command -v gh >/dev/null 2>&1; then
               if [[ "$PUSH_BEFORE_SHA" != "$all_zero_sha" ]] &&
                 git rev-parse -q --verify "${PUSH_BEFORE_SHA}^{commit}" >/dev/null; then
@@ -64,12 +66,15 @@ jobs:
               else
                 pushed="$PUSH_AFTER_SHA"
               fi
-              PR_BODY=""
+              PUSH_PR_DIR="$(mktemp -d)"
+              export PUSH_PR_DIR
+              trap 'rm -rf "$PUSH_PR_DIR"' EXIT
               while IFS= read -r commit; do
                 [[ -n "$commit" ]] || continue
-                PR_BODY+="$(gh api "repos/$GITHUB_REPOSITORY/commits/$commit/pulls" --jq '.[].body // ""' 2>/dev/null || true)"$'\n'
+                if ! gh api "repos/$GITHUB_REPOSITORY/commits/$commit/pulls" >"$PUSH_PR_DIR/$commit" 2>/dev/null; then
+                  rm -f "$PUSH_PR_DIR/$commit"
+                fi
               done <<<"$pushed"
-              export PR_BODY
             else
               echo "gh is not available; Spec-Exempt in PR bodies is not applied to this push check." >&2
             fi
@@ -129,24 +134,24 @@ jobs:
       - name: Check documentation links & spec anchors
         run: |
           set -euo pipefail
-          if [[ -f scripts/governance/check-doc-links.py ]]; then
-            python3 scripts/governance/check-doc-links.py --root .
-          fi
+          python3 scripts/governance/check-doc-links.py --root .
 
       - name: Check verify configuration schema
-        run: |
-          set -euo pipefail
-          if [[ -f governance.verify.json && -f scripts/governance/verify.py ]]; then
-            python3 scripts/governance/verify.py doctor --repo .
-          fi
+        run: python3 scripts/governance/verify.py doctor --repo .
 
-      # 按项目技术栈接入原生 Linter、死代码/重复代码检测与测试（示例）：
-      # - name: Native lint, dead-code & test
-      #   run: npm run lint && npx knip && npm test
-      #   # Java: ./mvnw -q checkstyle:check test   (含 ArchUnit / PMD)
-      #   # iOS: swiftlint lint --strict && periphery scan && swift test
-      #   # Kotlin: ./gradlew detekt test
-      #   # 跨语言复制冗余: npx jscpd --threshold 5 .
+  project-v1:
+    name: Project V1
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      # 按项目补齐工具链与依赖，多端有不同系统要求时按端拆分运行器。
+      - name: Run project checks
+        run: bash scripts/governance/verify.sh check-v1
 
   # 多端 Monorepo 按路径作用域拆分 CI（示例：Web 改动不触发 iOS 重构建，避免跨端缓存失效）：
   # 也可拆分为独立 workflow 文件并各自配置 on.pull_request.paths / on.push.paths：

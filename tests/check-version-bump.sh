@@ -102,6 +102,11 @@ expect_version_result invalid-format 1 "$invalid_format_repo" 'SemVer'
 expect_version_result non-monotonic 1 "$non_monotonic_repo" '递增'
 expect_version_result extra-text 1 "$extra_text_repo" 'SemVer'
 
+git -C "$valid_repo" config status.showUntrackedFiles no
+printf 'unreleased skill\n' >"$valid_repo/skills/local/ai-change-flow/new.md"
+expect_version_result hidden-untracked-rule 1 "$valid_repo" 'skills/local/ai-change-flow/new.md'
+rm "$valid_repo/skills/local/ai-change-flow/new.md"
+
 # 改 global 规则不 bump 必须拒绝
 printf 'unreleased rule\n' >>"$valid_repo/global/AGENTS.md"
 git -C "$valid_repo" add global/AGENTS.md

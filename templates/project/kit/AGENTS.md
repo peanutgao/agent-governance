@@ -18,6 +18,8 @@ __APPS_ROUTING_SECTION__
 ```bash
 # 统一验证入口（先配置 governance.verify.json 并将对应 profile 的 configured 设为 true）
 bash scripts/governance/verify.sh doctor
+# 与 PR 的 Project V1 一致，顺序运行全部 V1，未配置时失败
+bash scripts/governance/verify.sh check-v1
 bash scripts/governance/verify.sh submit --profile <name> --json
 
 # 文档路径、Spec 锚点与豁免热点巡检（Windows 环境可将 python3 替换为 python）

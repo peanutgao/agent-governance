@@ -2,6 +2,8 @@
 # 项目的本地 AI 约束、Spec 和代码由各项目仓库自己负责。
 
 /AGENTS.md      @peanutgao
+/CLAUDE.md      @peanutgao
+/.claude/       @peanutgao
 /VERSION        @peanutgao
 /.gitattributes @peanutgao
 /global/        @peanutgao

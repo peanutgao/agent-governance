@@ -11,11 +11,15 @@ while [[ "$#" -gt 0 ]]; do
   esac
 done
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO_ROOT="$(git -C "$SCRIPT_DIR/../.." rev-parse --show-toplevel 2>/dev/null || (cd "$SCRIPT_DIR/../.." && pwd))"
-
-if ! git -C "$REPO_ROOT" rev-parse --git-dir >/dev/null 2>&1; then
-  printf '错误: %s 不是 Git 仓库，请先 git init。\n' "$REPO_ROOT" >&2
+REPO_ROOT="$(cd -P "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+if ! git_root="$(git -C "$REPO_ROOT" rev-parse --show-toplevel 2>/dev/null)" ||
+   [[ ! "$REPO_ROOT" -ef "$git_root" ]]; then
+  printf '错误: %s 必须是 Git 工作树根目录，拒绝修改其他仓库的钩子。\n' "$REPO_ROOT" >&2
+  exit 1
+fi
+commit_hook="$REPO_ROOT/.githooks/commit-msg"
+if [[ -L "$REPO_ROOT/.githooks" || -L "$commit_hook" || ! -f "$commit_hook" ]]; then
+  printf '错误: 缺少项目本地 commit-msg 常规文件或路径为软链。\n' >&2
   exit 1
 fi
 
@@ -45,9 +49,10 @@ if [[ "$existing" != ".githooks" && "$force" != 1 ]]; then
   fi
 fi
 
-chmod +x "$REPO_ROOT"/.githooks/* "$REPO_ROOT"/scripts/governance/*.sh 2>/dev/null || true
 # 只改索引中的可执行位，沿用已暂存的 blob，不把工作区未暂存的内容带进索引。
 for tracked in .githooks/commit-msg scripts/governance/check-commit-attribution.sh scripts/governance/install-hooks.sh scripts/governance/_python.sh scripts/governance/verify.sh; do
+  [[ -f "$REPO_ROOT/$tracked" && ! -L "$REPO_ROOT/$tracked" ]] || continue
+  chmod +x "$REPO_ROOT/$tracked"
   entry="$(git -C "$REPO_ROOT" ls-files -s -- "$tracked" 2>/dev/null || true)"
   [[ -n "$entry" ]] || continue
   read -r mode blob stage _ <<<"$entry"
@@ -55,6 +60,8 @@ for tracked in .githooks/commit-msg scripts/governance/check-commit-attribution.
     git -C "$REPO_ROOT" update-index --cacheinfo "100755,$blob,$tracked" >/dev/null 2>&1 || true
   fi
 done
-
+[[ -x "$commit_hook" ]] || { printf '错误: commit-msg 不可执行。\n' >&2; exit 1; }
 git -C "$REPO_ROOT" config --local core.hooksPath .githooks
+[[ "$(git -C "$REPO_ROOT" config --get core.hooksPath)" == .githooks ]] ||
+  { printf '错误: 项目钩子路径未生效。\n' >&2; exit 1; }
 printf '✓ 已启用项目本地 Git 钩子（core.hooksPath=.githooks）。\n'

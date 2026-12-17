@@ -73,7 +73,7 @@ version_is_greater() {
 }
 
 # --- 1. 工作区必须干净：分发的是工作区内容，未提交的规则不该下发给团队 ---
-dirty="$(git status --porcelain -- "${RULE_PATHS[@]}" VERSION)"
+dirty="$(git status --porcelain --untracked-files=all -- "${RULE_PATHS[@]}" VERSION)"
 if [[ -n "$dirty" ]]; then
   echo "错误: 规则文件有未提交改动，拒绝分发（先提交或 git stash）：" >&2
   echo "$dirty" >&2

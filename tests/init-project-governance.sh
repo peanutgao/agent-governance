@@ -68,7 +68,8 @@ printf '# Keep existing README\n' >"$APP_DIR/AGENTS.md"
 
 if bash "$GOV_SCRIPT" project init --target "$APP_DIR" --project-name "DemoApp" >/dev/null &&
    grep -q "Keep existing README" "$APP_DIR/AGENTS.md" &&
-   [[ -f "$APP_DIR/CLAUDE.md" && -f "$APP_DIR/.github/CODEOWNERS" && -f "$APP_DIR/AI-GOVERNANCE.md" &&
+   grep -Fxq '@AGENTS.md' "$APP_DIR/CLAUDE.md" &&
+   [[ -f "$APP_DIR/.github/CODEOWNERS" && -f "$APP_DIR/AI-GOVERNANCE.md" &&
       -f "$APP_DIR/governance.verify.json" &&
       -f "$APP_DIR/scripts/governance/check-spec-sync.py" && -f "$APP_DIR/scripts/governance/check-doc-links.py" && -f "$APP_DIR/scripts/governance/check-commit-attribution.sh" &&
       -f "$APP_DIR/scripts/governance/verify.py" && -f "$APP_DIR/scripts/governance/verify.sh" ]] &&
@@ -84,6 +85,21 @@ if bash "$GOV_SCRIPT" project init --target "$APP_DIR" >/dev/null 2>&1; then
 else
   pass refuse-repeat-init
 fi
+
+# 项目名必须可从 JSON 原样读回，单端与多端采用相同编码。
+quoted_name='Demo "Pro" \ Lab'
+for layout in single multi; do
+  named_dir="$TEST_ROOT/quoted-$layout"
+  apps=""
+  [[ "$layout" == single ]] || apps="api"
+  if bash "$GOV_SCRIPT" project init --target "$named_dir" --project-name "$quoted_name" --apps "$apps" >/dev/null &&
+    "$PY_CMD" -c 'import json, sys; assert json.load(open(sys.argv[1], encoding="utf-8"))["projectName"] == sys.argv[2]' \
+      "$named_dir/governance.config.json" "$quoted_name"; then
+    pass "project-name-json-$layout"
+  else
+    fail "project-name-json-$layout"
+  fi
+done
 
 # 4. 本地 commit-msg 钩子、install-hooks 保护 Husky、unborn HEAD、Spec-Exempt、scissors、单测豁免、分叉 merge-base、Todo ready-to-close
 git -C "$APP_DIR" init -q
@@ -108,6 +124,21 @@ chmod -x "$hooks_repo/.githooks/commit-msg" "$hooks_repo/scripts/governance/"*.s
 hooks_git() { GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git -C "$hooks_repo" "$@"; }
 hooks_install() { GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 bash "$hooks_repo/scripts/governance/install-hooks.sh" "$@"; }
 hooks_git init -q
+mkdir -p "$hooks_repo/nested/scripts/governance"
+cp "$hooks_repo/scripts/governance/install-hooks.sh" "$hooks_repo/nested/scripts/governance/"
+if bash "$hooks_repo/nested/scripts/governance/install-hooks.sh" --force >/dev/null 2>&1 ||
+   [[ -n "$(hooks_git config --local --get core.hooksPath || true)" ]]; then
+  fail install-hooks-refuses-parent-repo
+else
+  pass install-hooks-refuses-parent-repo
+fi
+mv "$hooks_repo/.githooks/commit-msg" "$hooks_repo/.githooks/other"
+if hooks_install --force >/dev/null 2>&1 || [[ -n "$(hooks_git config --local --get core.hooksPath || true)" ]]; then
+  fail install-hooks-refuses-missing-hook
+else
+  pass install-hooks-refuses-missing-hook
+fi
+mv "$hooks_repo/.githooks/other" "$hooks_repo/.githooks/commit-msg"
 hooks_git config user.name "Alice Dev"
 hooks_git config user.email "alice@example.com"
 hooks_git add -A
@@ -224,6 +255,22 @@ from pathlib import Path
 cfg_path = Path(sys.argv[1])
 cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
 cfg["profiles"]["fast-check"]["configured"] = True
+cfg_path.write_text(json.dumps(cfg, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+PY
+
+if ! (cd "$APP_DIR" && bash scripts/governance/verify.sh submit --profile fast-check --json) >"$TEST_ROOT/empty-command.out" 2>&1 &&
+   grep -Fq 'profiles.fast-check.command' "$TEST_ROOT/empty-command.out"; then
+  pass verify-configured-without-real-command
+else
+  fail verify-configured-without-real-command
+fi
+
+"$PY_CMD" - "$APP_DIR/governance.verify.json" <<'PY'
+import json, sys
+from pathlib import Path
+
+cfg_path = Path(sys.argv[1])
+cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
 cfg["profiles"]["fast-check"]["command"] = [sys.executable, "-c", "print('ok')"]
 cfg_path.write_text(json.dumps(cfg, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 PY
@@ -253,10 +300,12 @@ if bash "$GOV_SCRIPT" project init --target "$MONO_DIR" --project-name "test-pro
      --apps "test-project-backend,test-project-client-ios,test-project-admin" >/dev/null &&
    grep -q 'test-project-client-ios/AGENTS.md' "$MONO_DIR/AGENTS.md" &&
    grep -q 'verify.sh' "$MONO_DIR/test-project-backend/AGENTS.md" &&
+   grep -Fxq '@AGENTS.md' "$MONO_DIR/CLAUDE.md" &&
+   grep -Fxq '@AGENTS.md' "$MONO_DIR/test-project-client-ios/CLAUDE.md" &&
    [[ -f "$MONO_DIR/docs/overview.md" && -f "$MONO_DIR/docs/contracts/README.md" &&
       -f "$MONO_DIR/governance.verify.json" &&
       -f "$MONO_DIR/scripts/governance/verify.py" && -f "$MONO_DIR/scripts/governance/verify.sh" &&
-      -f "$MONO_DIR/test-project-backend/AGENTS.md" && -f "$MONO_DIR/test-project-client-ios/CLAUDE.md" &&
+      -f "$MONO_DIR/test-project-backend/AGENTS.md" && -f "$MONO_DIR/test-project-client-ios/AGENTS.md" &&
       -f "$MONO_DIR/test-project-admin/docs/architecture/tech-stack.md" ]] &&
    "$PY_CMD" - "$MONO_DIR/governance.verify.json" <<'PY'
 import json, sys
@@ -270,6 +319,7 @@ for app in ("test-project-backend", "test-project-client-ios", "test-project-adm
     heavy = profiles[f"{app}-heavy"]
     assert fast["tier"] == "V1" and fast["mode"] == "sync" and fast["configured"] is False and fast["cwd"] == app
     assert heavy["tier"] == "V3" and heavy["mode"] == "async" and heavy["configured"] is False and heavy["cwd"] == app
+    assert fast["command"] == heavy["command"] == []
     assert heavy["preserveUntrackedPaths"] == [f"{app}/DerivedData", f"{app}/.build", f"{app}/target"]
 PY
 then
@@ -287,6 +337,12 @@ p = Path(sys.argv[1])
 cfg = json.loads(p.read_text(encoding="utf-8"))
 cfg["profiles"]["test-project-backend-fast"]["configured"] = True
 cfg["profiles"]["test-project-backend-fast"]["command"] = ["echo", "custom-backend-fast"]
+cfg["profiles"]["web-fast"] = {"cwd": "api", "tier": "V1", "command": ["echo", "wrong-app"]}
+cfg["profiles"]["ios-heavy"] = {"cwd": "ios", "tier": "V1", "command": ["echo", "wrong-tier"]}
+cfg["profiles"]["test-project-frontend-fast"] = {
+    "cwd": "./test-project-frontend/", "tier": "V1", "mode": "sync", "configured": True,
+    "command": ["echo", "custom-frontend-fast"],
+}
 cfg["profiles"]["custom-smoke"] = {
     "tier": "V1",
     "mode": "sync",
@@ -298,12 +354,27 @@ cfg["profiles"]["custom-smoke"] = {
 p.write_text(json.dumps(cfg, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 PY
 
+cp "$MONO_DIR/governance.verify.json" "$TEST_ROOT/before-verify.json"
+cp "$MONO_DIR/governance.config.json" "$TEST_ROOT/before-config.json"
+for app in web ios; do
+  if ! bash "$GOV_SCRIPT" project init --target "$MONO_DIR" --add-app "$app" >"$TEST_ROOT/profile-conflict" 2>&1 &&
+     grep -q "$app-" "$TEST_ROOT/profile-conflict" && [[ ! -e "$MONO_DIR/$app" ]] &&
+     cmp -s "$MONO_DIR/governance.verify.json" "$TEST_ROOT/before-verify.json" &&
+     cmp -s "$MONO_DIR/governance.config.json" "$TEST_ROOT/before-config.json"; then
+    pass "monorepo-profile-conflict-$app"
+  else
+    fail "monorepo-profile-conflict-$app"
+  fi
+done
+
 if bash "$GOV_SCRIPT" project init --target "$MONO_DIR" --add-app "test-project-frontend,apps/mobile" --dry-run >/dev/null &&
    [[ ! -e "$MONO_DIR/test-project-frontend" && ! -e "$MONO_DIR/apps/mobile" ]] &&
    ! grep -q 'apps-mobile-fast' "$MONO_DIR/governance.verify.json" &&
+   cmp -s "$MONO_DIR/governance.verify.json" "$TEST_ROOT/before-verify.json" &&
    bash "$GOV_SCRIPT" project init --target "$MONO_DIR" --add-app "test-project-frontend,apps/mobile" >/dev/null &&
    [[ -f "$MONO_DIR/test-project-frontend/AGENTS.md" && -f "$MONO_DIR/apps/mobile/AGENTS.md" ]] &&
    grep -q 'apps-mobile-fast' "$MONO_DIR/apps/mobile/AGENTS.md" &&
+   grep -Fxq '@AGENTS.md' "$MONO_DIR/apps/mobile/CLAUDE.md" &&
    "$PY_CMD" - "$MONO_DIR/governance.verify.json" <<'PY' &&
 import json, sys
 from pathlib import Path
@@ -313,7 +384,8 @@ profiles = cfg["profiles"]
 assert profiles["test-project-backend-fast"]["configured"] is True
 assert profiles["test-project-backend-fast"]["command"] == ["echo", "custom-backend-fast"]
 assert profiles["custom-smoke"]["command"] == ["echo", "custom-smoke"]
-assert profiles["test-project-frontend-fast"]["cwd"] == "test-project-frontend"
+assert profiles["test-project-frontend-fast"]["cwd"] == "./test-project-frontend/"
+assert profiles["test-project-frontend-fast"]["command"] == ["echo", "custom-frontend-fast"]
 assert profiles["test-project-frontend-heavy"]["cwd"] == "test-project-frontend"
 assert profiles["apps-mobile-fast"]["cwd"] == "apps/mobile" and profiles["apps-mobile-fast"]["configured"] is False
 assert profiles["apps-mobile-heavy"]["cwd"] == "apps/mobile" and profiles["apps-mobile-heavy"]["configured"] is False
@@ -557,7 +629,7 @@ PY
   cat >"$fake_gh_dir/gh" <<'GH'
 #!/usr/bin/env bash
 [[ "$1" == api && "$2" == "repos/acme/app/commits/$FAKE_GH_SHA/pulls" ]] || exit 1
-printf 'Spec-Exempt: L1-bug | reason=restore approved behavior\n'
+printf '%s\n' '[{"merged_at":"2026-01-01T00:00:00Z","base":{"repo":{"full_name":"acme/app"},"ref":"main"},"body":"Spec-Exempt: L1-bug | reason=restore approved behavior"}]'
 GH
   chmod +x "$fake_gh_dir/gh"
   # 新建项目的默认分支首推：根提交即接入提交，先查根提交，再查其后的范围。
@@ -578,7 +650,7 @@ GH
   ci_git merge -q --no-ff -m "Merge pull request #7 from exempt-in-pr-body" exempt-in-pr-body
   merge_after="$(ci_git rev-parse HEAD)"
   merged_push_check() {
-    (cd "$CI_DIR" && EVENT_NAME=push PUSH_BEFORE_SHA="$merge_before" PUSH_AFTER_SHA="$merge_after" \
+    (cd "$CI_DIR" && EVENT_NAME=push PUSH_BEFORE_SHA="$merge_before" PUSH_AFTER_SHA="$(ci_git rev-parse HEAD)" \
       PUSH_DELETED=false PUSH_REF_NAME=main DEFAULT_BRANCH=main FAKE_GH_SHA="$merge_after" \
       PATH="$fake_gh_dir:$PATH" "$@" bash "$TEST_ROOT/ci-step.sh") >"$TEST_ROOT/ci-merged.out" 2>&1
   }
@@ -588,6 +660,25 @@ GH
     pass ci-merged-push-without-exempt-fails
   else
     fail ci-merged-push-without-exempt-fails
+  fi
+
+  # 同次 push 中的另一条提交修改新文件或同一文件时，都不能继承已合并 PR 的正文。
+  printf 'export const extra = 2;\n' >"$CI_DIR/src/extra.ts"
+  ci_git add src/extra.ts
+  ci_git commit -q -m "feat: independent feature"
+  if ! merged_push_check env GITHUB_REPOSITORY=acme/app &&
+     grep -q 'src/extra.ts' "$TEST_ROOT/ci-merged.out" && ! grep -q 'src/fix.ts' "$TEST_ROOT/ci-merged.out"; then
+    pass ci-merged-pr-exemption-scoped-to-pr
+  else
+    fail ci-merged-pr-exemption-scoped-to-pr
+  fi
+  printf 'export const fix = 3;\n' >"$CI_DIR/src/fix.ts"
+  ci_git add src/fix.ts
+  ci_git commit -q -m "feat: new behavior in previously exempt file"
+  if ! merged_push_check env GITHUB_REPOSITORY=acme/app && grep -q 'src/fix.ts' "$TEST_ROOT/ci-merged.out"; then
+    pass ci-merged-pr-exemption-does-not-follow-file
+  else
+    fail ci-merged-pr-exemption-does-not-follow-file
   fi
 
   # 默认分支首推或无共同祖先：接入治理前的历史不受门禁约束，接入后的提交逐个检查。
@@ -730,10 +821,20 @@ spec_git add governance.config.json
 spec_check --staged && fail module-mapping-cannot-self-weaken || pass module-mapping-cannot-self-weaken
 spec_git checkout -q HEAD -- governance.config.json
 
+spec_git commit -q -m "feat: add billing fee with unrelated spec"
+if ! "$PY_CMD" "$SPEC_DIR/scripts/governance/check-spec-sync.py" --root "$SPEC_DIR" --range HEAD~2..HEAD >"$TEST_ROOT/new-mapping.out" 2>&1 &&
+   grep -q 'src/billing/fee.ts' "$TEST_ROOT/new-mapping.out"; then
+  pass module-mapping-applies-after-config-commit
+else
+  fail module-mapping-applies-after-config-commit
+fi
 printf '# Billing\n' >"$SPEC_DIR/docs/specs/billing/fee.md"
 spec_git add docs/specs/billing/fee.md
+printf 'export const tax = 0;\n' >>"$SPEC_DIR/src/billing/fee.ts"
+spec_git add src/billing/fee.ts
 spec_check --staged && pass module-mapping-passes-with-matching-spec || fail module-mapping-passes-with-matching-spec
-spec_git commit -q -m "feat: add billing fee with mapped spec"
+spec_git commit -q -m "feat: complete billing fee with mapped spec"
+spec_check --range HEAD~3..HEAD && pass module-mapping-accepts-later-spec || fail module-mapping-accepts-later-spec
 
 printf 'export const fee = 2;\n' >"$SPEC_DIR/src/billing/fee.ts"
 spec_git add src/billing/fee.ts

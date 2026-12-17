@@ -8,6 +8,9 @@
 /governance.config.json @team-leads
 /governance.verify.json @team-leads
 /AI-GOVERNANCE.md @team-leads
+**/AGENTS.md @team-leads
+**/CLAUDE.md @team-leads
+**/.claude/ @team-leads
 
 # 业务规格、跨端契约与核心验收测试
 /docs/specs/ @team-leads
