@@ -333,7 +333,7 @@ check_installed() {
     [[ "$(head -n 1 "$MOUNTED_WORK_CLAUDE")" == "$(head -n 1 "$REPO_DIR/global/AGENTS.md")" ]]; then
     if [[ "$MOUNTED_WORK_CLAUDE" == "$DEVICE_HOME"/* ]]; then
       # 在本机 HOME 下却未启用共享入口：旧版分发留下的副本，会与 ~/.claude/CLAUDE.md 重复加载。
-      printf '多余  %s（未设 AGENT_GOVERNANCE_SHARED_WORK_DIR：不需要 VM 共享就删除，需要则设该变量后重新分发）\n' "$MOUNTED_WORK_CLAUDE" >&2
+      printf '多余  %s（未纳入本次分发。先核对是否有手写内容，不需共享时备份移走，需共享时配置 AGENT_GOVERNANCE_SHARED_WORK_DIR）\n' "$MOUNTED_WORK_CLAUDE" >&2
       drifts=$((drifts + 1))
     elif cmp -s "$REPO_DIR/global/AGENTS.md" "$MOUNTED_WORK_CLAUDE"; then
       printf '一致  %s（挂载的工作区入口）\n' "$MOUNTED_WORK_CLAUDE"
@@ -374,7 +374,7 @@ check_installed() {
   fi
 
   if (( drifts > 0 )); then
-    printf '==> %d 处与治理仓 %s 不一致。修复：bash scripts/gov distribute\n' "$drifts" "$latest" >&2
+    printf '==> %d 处与治理仓 %s 不一致。受管副本可用 bash scripts/gov distribute 更新，额外入口须单独处理\n' "$drifts" "$latest" >&2
     return 1
   fi
   printf '==> 全部受管副本与当前工作树 %s 一致。\n' "$latest"

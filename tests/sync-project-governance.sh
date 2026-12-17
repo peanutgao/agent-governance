@@ -107,6 +107,9 @@ discover_repo="$discover_root/agent-governance"
 mkdir -p "$discover_repo/global" "$discover_repo/scripts/internal" "$discover_repo/templates/project"
 cp "$GOV" "$discover_repo/scripts/gov"
 cp "$SCRIPT" "$discover_repo/scripts/internal/sync-project-governance.sh"
+mkdir -p "$discover_repo/templates/project/kit/scripts/governance"
+cp "$ROOT_DIR/templates/project/kit/scripts/governance/_python.sh" "$discover_repo/templates/project/kit/scripts/governance/"
+cp "$ROOT_DIR/scripts/internal/governance_snapshot.py" "$discover_repo/scripts/internal/"
 cp "$ROOT_DIR/scripts/internal/check-version-bump.sh" "$discover_repo/scripts/internal/check-version-bump.sh"
 cp "$ROOT_DIR/scripts/internal/check-rule-paths.sh" "$discover_repo/scripts/internal/check-rule-paths.sh"
 cp "$ROOT_DIR/templates/project/AI-GOVERNANCE.md" "$discover_repo/templates/project/AI-GOVERNANCE.md"
@@ -143,6 +146,27 @@ else
   failures=$((failures + 1))
 fi
 
+# 破损模板不能发布缺失或重复哈希头的快照。
+for kind in missing duplicate; do
+  tpl="$discover_repo/templates/project/AI-GOVERNANCE.md"
+  original="$ROOT_DIR/templates/project/AI-GOVERNANCE.md"
+  if [[ "$kind" == missing ]]; then
+    grep -v '^> baseline-content-sha256:' "$original" >"$tpl"
+  else
+    cat "$original" >"$tpl"
+    grep '^> baseline-content-sha256:' "$original" >>"$tpl"
+  fi
+  mkdir -p "$discover_root/$kind"
+  if bash "$discover_repo/scripts/gov" project sync --root "$discover_root" --repos "$kind" >"$TEST_ROOT/$kind.out" 2>&1 ||
+     [[ -e "$discover_root/$kind/AI-GOVERNANCE.md" ]] || ! grep -q '哈希占位行' "$TEST_ROOT/$kind.out"; then
+    printf 'FAIL reject-%s-hash-header\n' "$kind" >&2
+    failures=$((failures + 1))
+  else
+    printf 'PASS reject-%s-hash-header\n' "$kind"
+  fi
+done
+cp "$original" "$tpl"
+
 # 显式把治理仓自身传给 --repos 也必须拒绝。
 if bash "$discover_repo/scripts/gov" project sync --root "$discover_root" --repos agent-governance >"$TEST_ROOT/reject-self.out" 2>&1; then
   printf 'FAIL reject-self-repo\n' >&2
@@ -166,19 +190,23 @@ printf 'checker\n' >"$resync_repo/scripts/check-commit-attribution.sh"
 printf 'distributor\n' >"$resync_repo/scripts/internal/distribute.sh"
 cp "$GOV" "$resync_repo/scripts/gov"
 cp "$SCRIPT" "$resync_repo/scripts/internal/sync-project-governance.sh"
+mkdir -p "$resync_repo/templates/project/kit/scripts/governance"
+cp "$ROOT_DIR/templates/project/kit/scripts/governance/_python.sh" "$resync_repo/templates/project/kit/scripts/governance/"
+cp "$ROOT_DIR/scripts/internal/governance_snapshot.py" "$resync_repo/scripts/internal/"
 cp "$ROOT_DIR/scripts/internal/check-version-bump.sh" "$resync_repo/scripts/internal/check-version-bump.sh"
 cp "$ROOT_DIR/scripts/internal/check-rule-paths.sh" "$resync_repo/scripts/internal/check-rule-paths.sh"
 cp "$ROOT_DIR/templates/project/AI-GOVERNANCE.md" "$resync_repo/templates/project/AI-GOVERNANCE.md"
 printf '1.0.0\n' >"$resync_repo/VERSION"
 printf '* text=auto eol=lf\n' >"$resync_repo/.gitattributes"
 printf 'entry\n' >"$resync_repo/AGENTS.md"
-git -C "$resync_repo" init -q
+git -C "$resync_repo" init -q -b main
 git -C "$resync_repo" config user.name "Joseph Koh"
 git -C "$resync_repo" config user.email "joseph@example.com"
 git -C "$resync_repo" add .
 git -C "$resync_repo" commit -q -m "chore: fixture 1.0.0"
-git -C "$resync_repo" update-ref refs/remotes/origin/main HEAD
-git -C "$resync_repo" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
+remote="$TEST_ROOT/published.git"
+git clone -q --bare "$resync_repo" "$remote"
+git -C "$resync_repo" remote add origin "$remote"
 
 mkdir -p "$resync_repo/target/proj-a"
 git -C "$resync_repo/target/proj-a" init -q
@@ -200,7 +228,17 @@ printf '\n<!-- bump 1.0.1 -->\n' >>"$resync_repo/templates/project/AI-GOVERNANCE
 printf '1.0.1\n' >"$resync_repo/VERSION"
 git -C "$resync_repo" add templates/project/AI-GOVERNANCE.md VERSION
 git -C "$resync_repo" commit -q -m "chore: release 1.0.1"
+# 跟踪引用声称本地已发布，实际远端仍是旧版。
 git -C "$resync_repo" update-ref refs/remotes/origin/main HEAD
+if bash "$resync_repo/scripts/gov" project sync --root "$resync_repo/target" --repos proj-a >"$TEST_ROOT/ahead.out" 2>&1 ||
+   ! grep -q '尚未发布' "$TEST_ROOT/ahead.out" ||
+   ! grep -q '^> baseline-version: 1.0.0$' "$resync_repo/target/proj-a/AI-GOVERNANCE.md"; then
+  printf 'FAIL reject-unpublished-with-stale-ref\n' >&2
+  failures=$((failures + 1))
+else
+  printf 'PASS reject-unpublished-with-stale-ref\n'
+fi
+git -C "$remote" fetch -q "$resync_repo" HEAD:refs/heads/main
 
 if bash "$resync_repo/scripts/gov" project sync --root "$resync_repo/target" --repos proj-a >"$TEST_ROOT/resync2.out" 2>&1; then
   second_hash="$(awk '/^> baseline-content-sha256: /{print $3}' "$resync_repo/target/proj-a/AI-GOVERNANCE.md")"
@@ -265,22 +303,19 @@ fi
 
 # 治理仓没有 origin 默认分支时，明确报出原因并拒绝同步（快照必须锚定已发布基线）。
 git -C "$resync_repo" checkout -q -
-no_origin_head="$(git -C "$resync_repo" rev-parse refs/remotes/origin/main)"
-git -C "$resync_repo" symbolic-ref --delete refs/remotes/origin/HEAD
-git -C "$resync_repo" update-ref -d refs/remotes/origin/main
+# 移除配置但故意留下旧跟踪引用。
+git -C "$resync_repo" config --remove-section remote.origin
+git -C "$resync_repo" rev-parse --verify refs/remotes/origin/main >/dev/null
 if bash "$resync_repo/scripts/gov" project sync --root "$resync_repo/target" --repos proj-a >"$TEST_ROOT/no-origin.out" 2>&1; then
   printf 'FAIL reject-missing-origin\n' >&2
   failures=$((failures + 1))
-elif grep -q '找不到 origin 默认分支' "$TEST_ROOT/no-origin.out"; then
+elif grep -q '未配置 origin' "$TEST_ROOT/no-origin.out"; then
   printf 'PASS reject-missing-origin\n'
 else
   printf 'FAIL reject-missing-origin (unexpected error)\n' >&2
   cat "$TEST_ROOT/no-origin.out" >&2
   failures=$((failures + 1))
 fi
-git -C "$resync_repo" update-ref refs/remotes/origin/main "$no_origin_head"
-git -C "$resync_repo" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
-
 # 目录下完全没有候选仓库时必须失败退出，而不是静默生成零个快照。
 mkdir -p "$TEST_ROOT/empty-root"
 if bash "$SCRIPT" --root "$TEST_ROOT/empty-root" >"$TEST_ROOT/empty.out" 2>&1; then

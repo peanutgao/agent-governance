@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
 import re
@@ -13,6 +12,8 @@ import sys
 import tempfile
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Set
+
+import governance_snapshot
 
 SEMVER_RE = re.compile(r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$")
 TEMPLATED_FILES = {"AGENTS.md", "docs/overview.md"}
@@ -96,20 +97,6 @@ def read_version(repo_dir: Path) -> str:
     if len(lines) != 1 or not SEMVER_RE.match(lines[0].strip()):
         raise RuntimeError("VERSION 必须只包含一行严格的 SemVer。")
     return lines[0].strip()
-
-
-def render_ai_governance(repo_dir: Path, version: str) -> bytes:
-    raw = (repo_dir / "templates" / "project" / "AI-GOVERNANCE.md").read_bytes().decode("utf-8").replace("\r\n", "\n")
-    m = re.search(r"baseline-content-sha256\s+是把自身\s+hash\s+字段保留为\s+([0-9a-f]{64})", raw)
-    if not m:
-        raise RuntimeError("templates/project/AI-GOVERNANCE.md 缺少哈希占位符声明。")
-    rendered = raw.replace("__BASELINE_VERSION__", version)
-    hash_in = re.sub(r"^> baseline-content-sha256:.*$", f"> baseline-content-sha256: {m.group(1)}", rendered, count=1, flags=re.M)
-    digest = hashlib.sha256(hash_in.encode("utf-8")).hexdigest()
-    final = re.sub(r"^> baseline-content-sha256:.*$", f"> baseline-content-sha256: {digest}", rendered, count=1, flags=re.M)
-    if "__BASELINE_" in final:
-        raise RuntimeError("AI-GOVERNANCE.md 渲染后仍残留占位符。")
-    return final.encode("utf-8")
 
 
 def parse_apps(raw_values: Sequence[str]) -> List[str]:
@@ -532,7 +519,7 @@ def main(argv: List[str]) -> int:
                 files.update(render_app_files(project_name, str(entry["root"])))
 
         files["governance.config.json"] = (json.dumps(cfg, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
-        files["AI-GOVERNANCE.md"] = render_ai_governance(repo_dir, version)
+        files["AI-GOVERNANCE.md"] = governance_snapshot.render(repo_dir / "templates/project/AI-GOVERNANCE.md", version)
         files["scripts/governance/check-commit-attribution.sh"] = to_lf(
             (repo_dir / "scripts" / "check-commit-attribution.sh").read_bytes()
         )

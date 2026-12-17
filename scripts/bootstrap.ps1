@@ -110,6 +110,9 @@ try {
     if (!$launcher) {
         $launcher = Join-Path $temporary 'bootstrap.sh'
         Invoke-WebRequest -UseBasicParsing -TimeoutSec 120 -Uri "$source/bootstrap.sh" -OutFile $launcher
+        if ((Get-FileHash -Algorithm SHA256 -LiteralPath $launcher).Hash -ne 'b458236b6170127af832e7e6d3bc874044f94468992cfb4254cac2b980d217ff') {
+            throw 'Bootstrap script checksum mismatch.'
+        }
     }
     $cygpath = Join-Path (Split-Path $bash) 'cygpath.exe'
     $launcherPath = & $cygpath -u $launcher

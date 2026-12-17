@@ -520,6 +520,22 @@ class TestVerifyCore(VerifyTestBase):
         self.assertNotEqual(run_git(unborn, "rev-parse", "--verify", "-q", "HEAD", check=False).returncode, 0)
         self.assertEqual(run_git(unborn, "status", "--porcelain").stdout, unborn_status_before)
 
+    def test_rebuild_missing_slot_preserves_unmounted_worktree(self) -> None:
+        repo = init_git_repo(self.sandbox / "repo")
+        external = self.sandbox / "external"
+        run_git(repo, "worktree", "add", "--detach", str(external))
+        external.rename(self.sandbox / "offline")
+        slot = self.state_dir / "slot"
+        commit = run_git(repo, "rev-parse", "HEAD").stdout.strip()
+        for attempt in range(2):
+            verify_mod.prepare_sticky_slot(slot, repo / ".git", commit, [], self.state_dir / "hooks")
+            self.assertEqual(run_git(slot, "rev-parse", "HEAD").stdout.strip(), commit)
+            if not attempt:
+                slot.rename(self.state_dir / "offline-slot")
+        paths = run_git(repo, "worktree", "list", "--porcelain").stdout.splitlines()
+        self.assertIn(f"worktree {external.as_posix()}", paths)
+        self.assertEqual(paths.count(f"worktree {slot.as_posix()}"), 1)
+
     def test_snapshot_uses_current_tracking_and_worktree_content(self) -> None:
         repo = init_git_repo(
             self.sandbox / "repo-index",
@@ -1153,6 +1169,13 @@ sys.exit(2)
         new_path = str(bin_dir) + os.pathsep + os.environ.get("PATH", "")
         return bin_dir, new_path
 
+    def test_wait_rejects_nonfinite_durations(self) -> None:
+        for flag in ("--poll-interval", "--timeout"):
+            for value in ("nan", "inf"):
+                with self.subTest(flag=flag, value=value):
+                    err, _ = self.run_json("wait", "unused", flag, value, expected_code=2)
+                    self.assertIn(flag, err["error"])
+
     def test_13_ci_executor_github_actions_and_command_provider(self) -> None:
         bare_remote = self.sandbox / "origin.git"
         bare_remote.mkdir()
@@ -1298,6 +1321,9 @@ if action == "dispatch":
     sf.write_text(json.dumps(st), encoding="utf-8")
     print(json.dumps({"run_id": rid, "url": st["runs"][rid]["url"]}))
 elif action == "poll":
+    if os.environ.get("MOCK_POLL_STALL"):
+        import time
+        time.sleep(3)
     rid = sys.argv[2]
     r = st["runs"][rid]
     r["polls"] += 1
@@ -1337,6 +1363,15 @@ elif action == "logs":
         self.assertEqual(j_cmd["evidence_trust"], "remote_ci_trusted")
         self.assertEqual(j_cmd["remote_run_id"], "ext-1")
 
+        # A short wait must neither busy-poll nor start a second query at the deadline.
+        timed, _ = self.run_json(
+            "wait", j_cmd["job_id"], "--poll-interval", "0.01", "--timeout", "1",
+            "--repo", str(repo), env_extra=cmd_env, expected_code=124,
+        )
+        self.assertTrue(timed["wait_timed_out"])
+        self.assertEqual(timed["state"], "running")
+        self.assertEqual(json.loads(cmd_state.read_text())["runs"]["ext-1"]["polls"], 1)
+
         w_cmd, _ = self.run_json(
             "wait", j_cmd["job_id"], "--poll-interval", "0.05", "--repo", str(repo), env_extra=cmd_env, expected_code=0
         )
@@ -1351,6 +1386,13 @@ elif action == "logs":
         cur_cmd_st["finish_on_poll"] = 99
         cmd_state.write_text(json.dumps(cur_cmd_st), encoding="utf-8")
         j_cmd2, _ = self.run_json("submit", "--profile", "V2", "--force", "--repo", str(repo), env_extra=cmd_env, expected_code=0)
+        started = time.monotonic()
+        stalled, _ = self.run_json(
+            "wait", j_cmd2["job_id"], "--timeout", "0.4", "--repo", str(repo),
+            env_extra={**cmd_env, "MOCK_POLL_STALL": "1"}, expected_code=124,
+        )
+        self.assertLess(time.monotonic() - started, 3)
+        self.assertTrue(stalled["wait_timed_out"])
         c_cmd2, _ = self.run_json("cancel", j_cmd2["job_id"], "--force", "--repo", str(repo), env_extra=cmd_env, expected_code=0)
         self.assertEqual(c_cmd2["state"], "cancelled")
 

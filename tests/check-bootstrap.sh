@@ -31,7 +31,11 @@ done
 if "$py_cmd" -B - "$ROOT_DIR" <<'PY'
 import ast, pathlib, sys
 root = pathlib.Path(sys.argv[1])
-for rel in ("scripts/internal/skills.py", "scripts/internal/skills_store.py", "scripts/internal/init_project_governance.py", "scripts/internal/verify.py", "tests/skills.py", "tests/verify.py"):
+for rel in (
+    "scripts/internal/skills.py", "scripts/internal/skills_store.py", "scripts/internal/verify.py",
+    "scripts/internal/init_project_governance.py", "scripts/internal/governance_snapshot.py",
+    "scripts/internal/claude_settings.py", "tests/skills.py", "tests/verify.py", "tests/claude_settings.py",
+):
     path = root / rel
     ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
 PY
@@ -59,6 +63,34 @@ else
   fail bootstrap-ps1-ascii-and-guards
 fi
 
+# 启动器变化后，远程安装命令和二次下载都必须在执行前核对新版摘要。
+if "$py_cmd" -B - "$ROOT_DIR" <<'PY'
+import hashlib, pathlib, re, sys
+root = pathlib.Path(sys.argv[1])
+guide = (root / "onboarding.md").read_text(encoding="utf-8")
+ps1 = (root / "scripts/bootstrap.ps1").read_text(encoding="ascii")
+for text, name, launch in (
+    (guide, "bootstrap.sh", 'bash "$launcher"'),
+    (guide, "bootstrap.ps1", 'powershell.exe -NoProfile'),
+    (ps1, "bootstrap.sh", '& $bash --noprofile'),
+):
+    digest = hashlib.sha256((root / "scripts" / name).read_bytes()).hexdigest()
+    start = text.index("/" + name)
+    if digest not in text[start:text.index(launch)]:
+        raise SystemExit(f"{name}: missing or stale launcher checksum before {launch}")
+
+for workflow in (".github/workflows/commit-policy.yml", "templates/project/kit/.github/workflows/ai-governance.yml"):
+    content = (root / workflow).read_text(encoding="utf-8")
+    for ref in re.findall(r"^\s*#?\s*(?:-\s*)?uses:\s*(\S+)", content, re.M):
+        if not ref.startswith("./") and not re.fullmatch(r"[^@]+@[a-f0-9]{40}", ref.strip("\"'")):
+            raise SystemExit(f"{workflow}: expected action pinned to a commit, found {ref}")
+PY
+then
+  pass launcher-checksums-and-action-pins
+else
+  fail launcher-checksums-and-action-pins
+fi
+
 # 4. gov install / bootstrap.sh 参数错误必须失败关闭。
 set +e
 bash "$ROOT_DIR/scripts/gov" install --unknown >/dev/null 2>&1
@@ -84,12 +116,26 @@ for anchor in '1. 规则边界' '2. 正确性来源' '8. 多 Agent 并发' '11. 
 done
 (( anchors_ok )) && pass template-section-anchors-stable || fail template-section-anchors-stable
 
-if grep -rnE --exclude-dir=__pycache__ 'global/ai-change-implementation-prompt\.md|global/git-hooks|~/\.codex/git-hooks|hengqin|三仓|grill-with-docs|fill_fillable_fields|PDF skill|秒级快检|针对性单测|V1 已通过' \
-  "$ROOT_DIR/AGENTS.md" "$ROOT_DIR/README.md" "$ROOT_DIR/onboarding.md" \
-  "$ROOT_DIR/global" "$ROOT_DIR/scripts" "$ROOT_DIR/skills" "$ROOT_DIR/templates" >/dev/null 2>&1; then
-  fail no-stale-references-or-leaks
-else
+if "$py_cmd" -B - "$ROOT_DIR" <<'PY'
+import hashlib, pathlib, re, sys
+root = pathlib.Path(sys.argv[1])
+stale = re.compile(r"global/ai-change-implementation-prompt\.md|global/git-hooks|~/\.codex/git-hooks|三仓|grill-with-docs|fill_fillable_fields|PDF skill|秒级快检|针对性单测|V1 已通过")
+# 历史私有项目名只存摘要，扫描复合目录名中的连续子串，避免在报错中回显原文。
+blocked = "92a5f10370b0e96047fb17929d0a685ed47834991dd64b158aae9d1533d5f8d1"
+paths = [root / name for name in ("AGENTS.md", "README.md", "onboarding.md")]
+for folder in ("global", "scripts", "skills", "templates"):
+    paths.extend(p for p in (root / folder).rglob("*") if p.is_file() and not p.is_symlink() and "__pycache__" not in p.parts)
+for path in paths:
+    data = path.read_bytes()
+    if stale.search(data.decode("utf-8", errors="replace")):
+        raise SystemExit(f"Stale reference in {path.relative_to(root)}")
+    if any(hashlib.sha256(m[1]).hexdigest() == blocked for m in re.finditer(rb"(?=([a-z]{7}))", data.lower())):
+        raise SystemExit(f"Private project reference in {path.relative_to(root)}")
+PY
+then
   pass no-stale-references-or-leaks
+else
+  fail no-stale-references-or-leaks
 fi
 
 if [[ -n "$(git -C "$ROOT_DIR" ls-files .workbuddy-ai)" ]]; then

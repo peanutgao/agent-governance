@@ -12,25 +12,38 @@
 (
   launcher="$(mktemp)" || exit 1
   trap 'rm -f "$launcher"' EXIT
-  curl -fsSL --proto '=https' https://raw.githubusercontent.com/peanutgao/agent-governance/main/scripts/bootstrap.sh -o "$launcher" &&
-    bash "$launcher"
+  curl -fsSL --proto '=https' --proto-redir '=https' https://raw.githubusercontent.com/peanutgao/agent-governance/main/scripts/bootstrap.sh -o "$launcher" || exit 1
+  if command -v sha256sum >/dev/null; then
+    digest="$(sha256sum < "$launcher")" || exit 1
+  else
+    digest="$(shasum -a 256 < "$launcher")" || exit 1
+  fi
+  [ "${digest%% *}" = b458236b6170127af832e7e6d3bc874044f94468992cfb4254cac2b980d217ff ] || { echo '启动器摘要不匹配' >&2; exit 1; }
+  bash "$launcher"
 )
 ```
 
 **Windows 原生** 在 PowerShell（5.1 或更新版本）粘贴整段。系统需提供 Windows tar，部署不要求管理员权限或开发者模式。
 
 ```powershell
-$launcher = Join-Path ([System.IO.Path]::GetTempPath()) ("agent-governance-" + [guid]::NewGuid().ToString("N") + ".ps1")
+$stage = New-Item -ItemType Directory -ErrorAction Stop -Path (Join-Path ([System.IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString("N")))
+$launcher = Join-Path $stage.FullName "bootstrap.ps1"
 try {
     Invoke-WebRequest -UseBasicParsing -ErrorAction Stop -Uri "https://raw.githubusercontent.com/peanutgao/agent-governance/main/scripts/bootstrap.ps1" -OutFile $launcher
+    if ((Get-FileHash -Algorithm SHA256 -LiteralPath $launcher -ErrorAction Stop).Hash -ne '0a742d07deb0b22629d1802b89d5549378d3b8f113df617de0eb1cc173f83033') {
+        throw "启动器摘要不匹配"
+    }
     powershell.exe -NoProfile -ExecutionPolicy Bypass -File $launcher
     if ($LASTEXITCODE -ne 0) { throw "部署失败，退出码 $LASTEXITCODE" }
 } finally {
     if (Test-Path -LiteralPath $launcher) { Remove-Item -LiteralPath $launcher }
+    Remove-Item -LiteralPath $stage.FullName
 }
 ```
 
-两种入口都从 GitHub 的 `main` 拉取完整仓库到用户目录下的 `.local/share/agent-governance/bootstrap/repo`。再次运行同一命令会快进更新并分发。AI 客户端由设备自行安装。PowerShell 执行策略仅对上面启动的子进程生效。
+请从可信版本的本文复制命令。上述 SHA-256 仅校验下载的启动器，Windows 还会校验后续下载的 Bash 启动器。摘要不匹配时停止安装，核对启动器变更后再使用新版命令。
+
+两种入口都从 GitHub 的 `main` 拉取完整仓库到用户目录下的 `.local/share/agent-governance/bootstrap/repo`，未锁定仓库版本。再次运行同一命令会快进更新并分发。AI 客户端由设备自行安装。PowerShell 执行策略仅对上面启动的子进程生效。
 
 已经自行克隆仓库且运行时齐备时，可以从仓库根目录直接运行 `bash scripts/gov install`。Windows 从 PowerShell 运行 `scripts/bootstrap.ps1`，可一并准备所需运行时。
 

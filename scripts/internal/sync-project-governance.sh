@@ -27,11 +27,7 @@ TARGET_ROOT="${PROJECT_GOVERNANCE_ROOT:-}"
 REPOS=()
 REPOS_EXPLICIT=0
 
-# 计算哈希时把 header 的 hash 字段还原为这个固定占位符。它是本脚本与
-# templates/project/AI-GOVERNANCE.md 正文（第 9 行）共同约定的常量，改一处必须改另一处；
-# tests/sync-project-governance.sh 会核对渲染结果。
-PLACEHOLDER="416fd18874c6a253af427226a890c03d0b35da8c2d33ceaec46be376de67ef1d"
-
+SNAPSHOT="$REPO_DIR/scripts/internal/governance_snapshot.py"
 mode="write"
 
 usage() {
@@ -45,21 +41,6 @@ usage() {
   PROJECT_GOVERNANCE_ROOT                     # 等价于 --root
   PROJECT_GOVERNANCE_REPOS                    # 等价于 --repos
 USAGE
-}
-
-sha256_stdin() {
-  if command -v sha256sum >/dev/null 2>&1; then
-    sha256sum | cut -d' ' -f1
-  elif command -v shasum >/dev/null 2>&1; then
-    shasum -a 256 | cut -d' ' -f1
-  elif command -v python3 >/dev/null 2>&1; then
-    python3 -c 'import hashlib, sys; print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest())'
-  elif command -v python >/dev/null 2>&1; then
-    python -c 'import hashlib, sys; print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest())'
-  else
-    printf '错误: 缺少 SHA-256 计算工具（需要 sha256sum、shasum 或 python）。\n' >&2
-    return 1
-  fi
 }
 
 while [[ "$#" -gt 0 ]]; do
@@ -145,21 +126,11 @@ REPOS=("${normalized[@]}")
 
 real_repositories=0
 
-# 判断一个已存在的快照是不是「本脚本上次生成、但还没被提交」的产物。
-# 判据是它自我声明的 baseline-content-sha256 与自身内容一致（把 hash 字段还原为
-# 固定占位符后重算）。自洽说明它就是脚本写的，没有夹带人工改动，可以安全覆盖；
-# 不自洽说明被人改过，必须停下来让人处理。
+source "$REPO_DIR/templates/project/kit/scripts/governance/_python.sh"
+py_cmd="$(resolve_gov_python)"
+
 snapshot_is_generated() {
-  local file="$1"
-  local stated actual
-  [[ -f "$file" ]] || return 1
-  stated="$(awk '/^> baseline-content-sha256: /{print $3; exit}' "$file" | tr -d '\r')"
-  [[ -n "$stated" ]] || return 1
-  actual="$(
-    sed "s/^> baseline-content-sha256: .*/> baseline-content-sha256: $PLACEHOLDER/" "$file" |
-      sha256_stdin
-  )"
-  [[ "$stated" == "$actual" ]]
+  [[ -f "$1" ]] && "$py_cmd" -B -X utf8 "$SNAPSHOT" "$1"
 }
 
 validate_snapshot() {
@@ -198,11 +169,6 @@ validate_snapshot() {
 
 # 同目录发布新文件时，如果目标在预检后出现，禁止替换它。
 publish_new_snapshot() {
-  local py_cmd=python3
-  case "$(uname -s)" in
-    MINGW*|MSYS*) py_cmd=python ;;
-  esac
-  command -v "$py_cmd" >/dev/null 2>&1 || py_cmd=python
   "$py_cmd" - "$1" "$2" <<'PY'
 import os
 import sys
@@ -235,26 +201,18 @@ done
 if [[ "$real_repositories" == 1 ]]; then
   release_commit="$(git -C "$REPO_DIR" rev-parse HEAD)"
   bash "$REPO_DIR/scripts/internal/check-version-bump.sh"
-  if git -C "$REPO_DIR" remote get-url origin >/dev/null 2>&1; then
-    if ! git -C "$REPO_DIR" fetch --quiet origin 2>/dev/null; then
-      printf '错误: 无法 fetch origin，拒绝同步可能过时的治理基线。\n' >&2
-      exit 1
-    fi
-  fi
-  release_ref="$(git -C "$REPO_DIR" symbolic-ref --quiet refs/remotes/origin/HEAD || true)"
-  release_ref="${release_ref:-refs/remotes/origin/main}"
-  # 与 distribute 不同，这里不放行「无 origin」：快照会提交进其他项目仓，必须锚定已发布的基线。
-  if ! git -C "$REPO_DIR" rev-parse --verify --quiet "$release_ref^{commit}" >/dev/null; then
-    printf '错误: 找不到 origin 默认分支 %s（治理仓未配置 origin 或从未 fetch）。项目快照必须基于已推送的治理基线，拒绝同步。\n' "$release_ref" >&2
+  # 只信本次查询的远端 HEAD。遗留的跟踪引用和并发 fetch 写入的 FETCH_HEAD 都不代表发布状态。
+  if ! git -C "$REPO_DIR" remote get-url origin >/dev/null 2>&1; then
+    printf '错误: 治理仓未配置 origin，无法确认已发布基线，拒绝同步。\n' >&2
     exit 1
   fi
-  if ! git -C "$REPO_DIR" merge-base --is-ancestor "$release_commit" "$release_ref" 2>/dev/null; then
-    printf '错误: 当前治理提交尚未进入已获取的 origin 默认分支，拒绝同步项目。\n' >&2
+  if ! published="$(git -C "$REPO_DIR" ls-remote --exit-code origin HEAD |
+      awk '$2 == "HEAD" {print $1}')" || [[ -z "$published" ]]; then
+    printf '错误: 无法确认 origin 默认分支，拒绝同步。\n' >&2
     exit 1
   fi
-  behind="$(git -C "$REPO_DIR" rev-list --count "$release_commit..$release_ref")"
-  if (( behind > 0 )); then
-    printf '错误: 本地治理仓落后 %s %d 个提交，会同步旧版快照。先 git pull。\n' "$release_ref" "$behind" >&2
+  if [[ "$release_commit" != "$published" ]]; then
+    printf '错误: 治理提交与 origin 默认分支不一致（本地可能落后或尚未发布），拒绝同步。\n' >&2
     exit 1
   fi
 fi
@@ -282,33 +240,11 @@ if [[ "$(awk 'END { print NR }' "$version_source")" != 1 ||
   exit 1
 fi
 
-# 先把版本号写进 header 与边界标记；hash 字段暂时保留占位符。
 if [[ "$real_repositories" == 1 ]]; then
   git -C "$REPO_DIR" show "$release_commit:templates/project/AI-GOVERNANCE.md" >"$tmp_dir/template.md"
   TEMPLATE="$tmp_dir/template.md"
 fi
-sed "s/__BASELINE_VERSION__/$version/g" "$TEMPLATE" >"$tmp_dir/rendered.md"
-
-# 计算哈希时，header 的 hash 字段必须还原为固定占位符（与 check 脚本同一方案）。
-sed "s/^> baseline-content-sha256: .*/> baseline-content-sha256: $PLACEHOLDER/" \
-  "$tmp_dir/rendered.md" >"$tmp_dir/hash-input.md"
-hash="$(sha256_stdin <"$tmp_dir/hash-input.md")"
-
-# 只替换 header 的 hash 字段；正文里解释哈希方案的那一行保持占位符原文。
-awk -v hash="$hash" '
-  /^> baseline-content-sha256: / {
-    print "> baseline-content-sha256: " hash
-    next
-  }
-  { print }
-' "$tmp_dir/rendered.md" >"$tmp_dir/final.md"
-
-# 检查渲染结果里没有残留占位符（版本/哈希都替换完毕）。
-if grep -q '__BASELINE_' "$tmp_dir/final.md"; then
-  printf '错误: 渲染结果仍有未替换的占位符:\n' >&2
-  grep -n '__BASELINE_' "$tmp_dir/final.md" >&2 || true
-  exit 1
-fi
+"$py_cmd" -B -X utf8 "$SNAPSHOT" "$TEMPLATE" --render "$version" "$tmp_dir/final.md"
 
 mismatch=0
 for i in "${!REPOS[@]}"; do
