@@ -105,10 +105,13 @@ Markdown rules are advisory context, not a hard sandbox. Hard guardrails are sep
 
 ```bash
 bash scripts/gov install [--mode personal|team|core]
+bash scripts/gov update [--version main|latest|vX.Y.Z] [--mode personal|team|core] [--check-only]
 bash scripts/gov distribute --check          # Verify installed copies match repo / 校验本机副本
 bash scripts/gov distribute --list-targets   # List target paths only / 只看目标清单
 bash scripts/gov distribute --rollback       # Roll back to previous snapshot / 回滚到上次快照
 ```
+
+`gov update` explicitly pulls the requested branch/tag, re-runs `gov install`, and cleans retired Skills (no background cron/daemon). Interactive `gov install` runs a 24-hour throttled read-only tag check and prints a one-line upgrade hint when a newer tag exists (disable via `AGENTS_GOVERNANCE_NO_UPDATE_CHECK=1`).
 
 Before writing, `distribute` checks: clean rule paths, strictly increasing SemVer in `VERSION`, local syntax + test suites, and remote freshness against `origin` (or exact tag match when `AGENTS_GOVERNANCE_PINNED_TAG` is set). All managed targets + `.gov-version` are snapshotted atomically under `~/.codex/.gov-backup/` (keeps last 10 by default, configurable via `AGENTS_GOVERNANCE_BACKUP_KEEP`).
 

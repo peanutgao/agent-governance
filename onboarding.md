@@ -76,11 +76,19 @@ Do not hand-edit distributed files — edit this repository, commit, and re-run 
 
 ## Updating Existing Devices / 已有设备更新
 
+Run one explicit command (pulls latest branch/tag, redistributes rules & Skills, and cleans retired Skill copies — no background daemon):
+
 ```bash
 cd agents-governance
-git pull --ff-only
-bash scripts/gov install
-bash scripts/gov skills clean   # Optional: remove retired Skill copies / 清理已退役 Skill 副本
+bash scripts/gov update                            # Track main / 跟踪主分支
+bash scripts/gov update --version latest           # Pin latest SemVer tag / 升级到最新稳定标签
+bash scripts/gov update --check-only               # Read-only version check / 仅检查是否有新版
+```
+
+Optional shell shortcut (so you can run `gov update` from any directory):
+
+```bash
+ln -sf "$(pwd)/scripts/gov" ~/.local/bin/gov
 ```
 
 ## Verification & Rollback / 本地校验与回滚

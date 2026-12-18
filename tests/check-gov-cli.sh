@@ -55,6 +55,7 @@ case "$(uname -s)" in
 esac
 "$py_cmd" -B "$ROOT_DIR/tests/claude_settings.py"
 expect_code install-help 0 bash "$GOV" install --help
+expect_code update-help 0 bash "$GOV" update --help
 expect_code distribute-help 0 bash "$GOV" distribute --help
 expect_code check-help 0 bash "$GOV" check --help
 expect_code check-all-help 0 bash "$GOV" check all --help
@@ -70,6 +71,10 @@ expect_code unknown-cmd 2 bash "$GOV" unknown-cmd
 expect_code install-extra-arg 2 bash "$GOV" install --unknown
 expect_code install-mode-missing-value 2 bash "$GOV" install --mode
 expect_code install-mode-invalid 2 bash "$GOV" install --mode bogus
+expect_code update-extra-arg 2 bash "$GOV" update --unknown
+expect_code update-version-missing 2 bash "$GOV" update --version
+expect_code update-version-unsafe 2 bash "$GOV" update --version --evil
+expect_code update-mode-invalid 2 bash "$GOV" update --mode bogus
 expect_code project-init-add-app-and-mode-conflict 2 bash "$GOV" project init --target "$TEST_ROOT/x" --add-app a --mode team
 expect_code distribute-empty-arg 2 bash "$GOV" distribute ""
 expect_code check-empty-sub 2 bash "$GOV" check ""

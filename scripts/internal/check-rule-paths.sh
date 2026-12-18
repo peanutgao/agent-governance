@@ -58,6 +58,7 @@ EXEMPT_INSTALLED_PATHS=(
   "~/.codex/skills"
   "~/.local/state/agents-governance/skills"
   "~/.local/state/agents-governance/verify"
+  "~/.local/bin/gov"
   "~/.agents/skills"
   "~/.claude/skills"
   "~/.pi/agent/skills"
