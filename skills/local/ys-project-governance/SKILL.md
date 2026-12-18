@@ -19,7 +19,7 @@ description: Use when creating a new project from scratch, setting up a new repo
 - **新建项目或重建项目骨架**：先按[项目目录](references/project-layouts.md)确认所有权、权限和发布形态，再执行[六阶段建项](references/new-project-stages.md)。用治理仓 `bash scripts/gov project init --dry-run --target <目录>` 预览。Monorepo 子端用 `--apps`；独立仓按仓接入。首期功能开发须等独立方案复核和首条端到端链路验收通过，远端门禁以托管平台实际启用状态和运行结果为准。
 - **存量接入或升级**：按[存量接入与规则加载验收](references/existing-repo-onboarding.md)盘点现有入口、钩子、CI、Spec 和命令。用治理仓 `bash scripts/gov project sync --check --root <工作区> --repos <仓名列表>` 对目标仓检查公共快照。先核对钩子链、Git 暂存区和远端门禁状态，再按授权增量接入。团队验证要覆盖只克隆业务仓的用法。
 - **老项目整理**：先读[整理和运行验收](references/legacy-project-cleanup.md)。交付现状树、目标树、迁移清单和验证证据。完整整理的最终门槛是**从整理后的版本启动，并走通受影响的关键业务流程**。涉及交付产物时实际运行本次产物。所需证据缺失时标为未验证，整体保持待验收。
-- **跨仓协作**：读[跨仓交接记录](references/cross-repo-handoff.md)，明确任务负责人、各仓写入范围、契约所有者和集成人。只有边界清楚且能隔离的工作才并行。公开契约、权限、持久化或架构按现行 L2 流程调用 `ai-change-flow`。用实际测试的版本组合验收；当测试覆盖多个仓时，分别记录分仓检查与集成结果。
+- **跨仓协作**：读[跨仓交接记录](references/cross-repo-handoff.md)，明确任务负责人、各仓写入范围、契约所有者和集成人。只有边界清楚且能隔离的工作才并行。公开契约、权限、持久化或架构按现行 L2 流程调用 `ys-ai-change-flow`。用实际测试的版本组合验收；当测试覆盖多个仓时，分别记录分仓检查与集成结果。
 
 ## 交付记录
 

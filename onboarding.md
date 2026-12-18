@@ -20,7 +20,7 @@ Paste the block below into your terminal (verifies SHA-256 before running):
   else
     digest="$(shasum -a 256 < "$launcher")" || exit 1
   fi
-  [ "${digest%% *}" = cd4f2c2b302cff72f954c391a294379a04de655e7260608a72a36db4e5a86016 ] || { echo 'Launcher checksum mismatch / 启动器摘要不匹配' >&2; exit 1; }
+  [ "${digest%% *}" = 46aa84802771b1b2748a8ddf40f96fc4259abd5de87fe67be1e073df2ec429ba ] || { echo 'Launcher checksum mismatch / 启动器摘要不匹配' >&2; exit 1; }
   bash "$launcher"
 )
 ```
@@ -34,7 +34,7 @@ $stage = New-Item -ItemType Directory -ErrorAction Stop -Path (Join-Path ([Syste
 $launcher = Join-Path $stage.FullName "bootstrap.ps1"
 try {
     Invoke-WebRequest -UseBasicParsing -ErrorAction Stop -Uri "https://raw.githubusercontent.com/peanutgao/agents-governance/main/scripts/bootstrap.ps1" -OutFile $launcher
-    if ((Get-FileHash -Algorithm SHA256 -LiteralPath $launcher -ErrorAction Stop).Hash -ne 'cac2c83a60f1bb15f878467d64b43b87dabfee8801499aa1cf00aabe8a5a51f6') {
+    if ((Get-FileHash -Algorithm SHA256 -LiteralPath $launcher -ErrorAction Stop).Hash -ne '9d3387b6d1f37ea19aa181c8796115721b8025479fd6d6829c9325a6e22597f0') {
         throw "Launcher checksum mismatch"
     }
     powershell.exe -NoProfile -ExecutionPolicy Bypass -File $launcher
@@ -61,7 +61,7 @@ bash scripts/gov install --mode team           # Team mode (core + team Skills)
 
 ## Installed Files / 本机部署产物
 
-`gov install` distributes global rules and runs `skills sync --overwrite-all` (with automatic rollback snapshots — see [skills/README.md](skills/README.md)):
+`gov install` distributes global rules and syncs Skills in one transaction (automatic rollback snapshots — see [skills/README.md](skills/README.md)). Existing hand-edited or non-managed Skills are kept and reported by default; pass `--overwrite-all` to take them over explicitly. The bootstrapper also installs a stable `gov` entry at `~/.local/bin/gov` so you can run it from any directory:
 
 - `~/.codex/AGENTS.md`: canonical global AI rules (全局规则真源副本)
 - `~/.codex/check-commit-attribution.sh`: commit-author & AI-disclosure checker
@@ -79,17 +79,15 @@ Do not hand-edit distributed files — edit this repository, commit, and re-run 
 Run one explicit command (pulls latest branch/tag, redistributes rules & Skills, and cleans retired Skill copies — no background daemon):
 
 ```bash
-cd agents-governance
-bash scripts/gov update                            # Track main / 跟踪主分支
-bash scripts/gov update --version latest           # Pin latest SemVer tag / 升级到最新稳定标签
-bash scripts/gov update --check-only               # Read-only version check / 仅检查是否有新版
+gov update                            # Track main / 跟踪主分支
+gov update --version latest           # Latest compatible SemVer tag / 最新兼容稳定标签
+gov update --check-only               # Read-only check; non-zero on query failure / 只读检查，查询失败返回非零
+gov status                            # Whole-device status / 整机状态
+gov doctor                            # Read-only diagnosis / 只读诊断
+gov rollback                          # Roll back last deployment / 整体回滚
 ```
 
-Optional shell shortcut (so you can run `gov update` from any directory):
-
-```bash
-ln -sf "$(pwd)/scripts/gov" ~/.local/bin/gov
-```
+`update` refuses implicit downgrades (use `gov rollback` instead) and shows the same target SHA in check and apply. Query failures and missing tags return a non-zero exit code. Legacy single-directory state (`agent-governance`) is migrated on the next `sync`/`clean` by content fingerprint; mismatched or hand-edited records are kept, not taken over.
 
 ## Verification & Rollback / 本地校验与回滚
 

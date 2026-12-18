@@ -71,46 +71,37 @@ if ! git -C "$REPO_DIR" remote get-url origin >/dev/null 2>&1; then
   exit 1
 fi
 
-resolve_latest_tag() {
-  git -C "$REPO_DIR" ls-remote --tags origin 'refs/tags/v*' 2>/dev/null |
-    "$PY_CMD" -B -c '
-import re, sys
-ver_re = re.compile(r"^refs/tags/(v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$")
-best = None
-for line in sys.stdin:
-    parts = line.strip().split("\t")
-    if len(parts) != 2 or parts[1].endswith("^{}"):
-        continue
-    m = ver_re.match(parts[1])
-    if not m:
-        continue
-    key = (int(m.group(2)), int(m.group(3)), int(m.group(4)))
-    if best is None or key > best[0]:
-        best = (key, m.group(1))
-if best is None:
-    sys.exit(1)
-print(best[1])
-'
+# 本机实际安装版本优先取 .gov-version，其次回退到仓库 VERSION。
+installed_version() {
+  local gov_version="$HOME/.codex/.gov-version"
+  if [[ -f "$gov_version" ]]; then
+    tr -d '[:space:]' <"$gov_version"
+  else
+    sed -n '1p' "$REPO_DIR/VERSION" 2>/dev/null || printf 'unknown'
+  fi
+}
+
+# release_meta 以 shell 赋值形式输出字段；求值到关联数组前校验来源可信（本地脚本输出）。
+eval_meta() {
+  "$PY_CMD" -B "$REPO_DIR/scripts/internal/release_meta.py" "$@"
 }
 
 if (( check_only == 1 )); then
-  current_ver="$(sed -n '1p' "$REPO_DIR/VERSION" 2>/dev/null || echo 'unknown')"
-  latest_tag="$(resolve_latest_tag || true)"
-  if [[ -z "$latest_tag" ]]; then
-    printf '当前版本: %s（远端尚无 SemVer 发布标签，可用 --version main 跟踪主分支）\n' "$current_ver"
-    exit 0
+  current_ver="$(installed_version)"
+  set +e
+  meta="$(eval_meta check --repo "$REPO_DIR" --ref "$target_version" --installed "$current_ver")"
+  check_code=$?
+  set -e
+  eval "$meta"
+  printf '当前状态: %s\n' "${STATUS:-unknown}"
+  [[ -n "${MESSAGE:-}" ]] && printf '%s\n' "$MESSAGE"
+  if [[ -n "${TARGET_SHA:-}" ]]; then
+    printf '目标提交: %s\n' "${TARGET_SHA:0:12}"
   fi
-  "$PY_CMD" -B - "$current_ver" "$latest_tag" <<'PY'
-import re, sys
-cur, tag = sys.argv[1].strip(), sys.argv[2].strip()
-ver_re = re.compile(r"^v?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$")
-mc, mt = ver_re.match(cur), ver_re.match(tag)
-if mc and mt and tuple(map(int, mt.groups())) > tuple(map(int, mc.groups())):
-    print(f"发现新版本 {tag}（当前 {cur}），运行 bash scripts/gov update --version {tag} 升级。")
-else:
-    print(f"当前已是最新发布版本（当前 {cur}，远端最新标签 {tag}）。")
-PY
-  exit 0
+  case "${STATUS:-}" in
+    up-to-date|ahead|pinned|upgrade-available) exit 0 ;;
+    *) exit "$check_code" ;;
+  esac
 fi
 
 dirty="$(git -C "$REPO_DIR" status --porcelain)"
@@ -121,28 +112,54 @@ fi
 
 export GIT_TERMINAL_PROMPT=0
 
-if [[ "$target_version" == main ]]; then
-  git -C "$REPO_DIR" fetch --quiet origin main
-  branch="$(git -C "$REPO_DIR" symbolic-ref --quiet --short HEAD || true)"
-  if [[ "$branch" != main ]]; then
-    git -C "$REPO_DIR" checkout -q main
+# 用与 check-only 同一个解析器确定目标，杜绝「检查显示 A、执行却切到 B」。
+# resolve 在 git 切换前查询远端；隐式降级在此被拒绝，退出码非 0。
+current_ver="$(installed_version)"
+set +e
+meta="$(eval_meta resolve --repo "$REPO_DIR" --ref "$target_version" --installed "$current_ver")"
+resolve_code=$?
+set -e
+eval "$meta"
+if (( resolve_code != 0 )); then
+  printf '错误: %s\n' "${MESSAGE:-目标版本解析失败}" >&2
+  exit "$resolve_code"
+fi
+target_ref="${TARGET_REF:-}"
+target_sha="${TARGET_SHA:-}"
+target_kind="${KIND:-}"
+printf '目标版本: %s\n目标提交: %s\n' "${TARGET_VER:-$target_ref}" "${target_sha:0:12}"
+
+# 记录切换前的 HEAD / 分支；安装或验收失败时恢复，避免把 update 入口切没。
+orig_sha="$(git -C "$REPO_DIR" rev-parse HEAD)"
+orig_branch="$(git -C "$REPO_DIR" symbolic-ref --quiet --short HEAD || true)"
+restore_checkout() {
+  git -C "$REPO_DIR" reset --hard -q "$orig_sha" 2>/dev/null || true
+  if [[ -n "$orig_branch" ]]; then
+    git -C "$REPO_DIR" checkout -q "$orig_branch" 2>/dev/null || true
+  else
+    git -C "$REPO_DIR" checkout --detach -q "$orig_sha" 2>/dev/null || true
   fi
-  git -C "$REPO_DIR" pull --ff-only origin main
+  printf '错误: 更新失败，已恢复原仓库状态（%s）。\n' "${orig_branch:-$orig_sha}" >&2
+}
+need_restore=1
+trap '(( need_restore )) && restore_checkout' ERR
+
+if [[ "$target_kind" == branch ]]; then
+  git -C "$REPO_DIR" fetch --quiet origin main || { printf '错误: 无法 fetch origin main。\n' >&2; exit 1; }
+  if [[ "$(git -C "$REPO_DIR" rev-parse origin/main 2>/dev/null || true)" != "$target_sha" ]]; then
+    printf '错误: 远端 main 在检查后发生变化（%s → %s），请重试。\n' "$target_sha" "$(git -C "$REPO_DIR" rev-parse origin/main 2>/dev/null || true)" >&2
+    exit 1
+  fi
+  branch="$(git -C "$REPO_DIR" symbolic-ref --quiet --short HEAD || true)"
+  [[ "$branch" == main ]] || git -C "$REPO_DIR" checkout -q main
+  git -C "$REPO_DIR" merge --ff-only -q "$target_sha"
   unset AGENTS_GOVERNANCE_PINNED_TAG
 else
-  resolved_tag="$target_version"
-  if [[ "$target_version" == latest ]]; then
-    resolved_tag="$(resolve_latest_tag)" || {
-      printf '错误: 远端未找到可用的 SemVer 发布标签（vX.Y.Z）。\n' >&2
-      exit 1
-    }
-  fi
-  git -C "$REPO_DIR" fetch --quiet origin "refs/tags/${resolved_tag}:refs/tags/${resolved_tag}" || {
-    printf '错误: 无法从 origin 获取标签: %s\n' "$resolved_tag" >&2
-    exit 1
+  git -C "$REPO_DIR" fetch --quiet origin "refs/tags/${target_ref}:refs/tags/${target_ref}" || {
+    printf '错误: 无法从 origin 获取标签: %s\n' "$target_ref" >&2; exit 1;
   }
-  git -C "$REPO_DIR" checkout --detach -q "refs/tags/${resolved_tag}^{commit}"
-  export AGENTS_GOVERNANCE_PINNED_TAG="$resolved_tag"
+  git -C "$REPO_DIR" checkout --detach -q "$target_sha"
+  export AGENTS_GOVERNANCE_PINNED_TAG="$target_ref"
 fi
 
 install_args=()
@@ -152,4 +169,28 @@ if (( ${#install_args[@]} > 0 )); then
 else
   bash "$REPO_DIR/scripts/gov" install
 fi
-bash "$REPO_DIR/scripts/gov" skills clean
+# gov install → deploy.py 已包含退役 Skills 清理，无需再次 clean。
+
+# 全流程成功：关闭失败回滚陷阱，保留新版本 checkout，并记录发布渠道。
+need_restore=0
+trap - ERR
+"$PY_CMD" -B - "$REPO_DIR" "$target_ref" <<'PY' || true
+import json, sys, time
+from pathlib import Path
+state = Path.home() / ".local/state/agents-governance/installation.json"
+data = {}
+if state.is_file():
+    try:
+        data = json.loads(state.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        data = {}
+data.update({"channel": sys.argv[2], "updated": int(time.time())})
+try:
+    state.parent.mkdir(parents=True, exist_ok=True)
+    tmp = state.with_name("." + state.name + ".tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    tmp.replace(state)
+except OSError:
+    pass
+PY
+printf '==> 更新完成（%s）。\n' "${TARGET_VER:-$target_ref}"

@@ -96,7 +96,7 @@ class SkillsTest(unittest.TestCase):
         loaded = skills_mod.load_skills()
         names = {skill.name for skill in loaded}
         self.assertIn("grilling", names)
-        self.assertIn("ai-change-flow", names)
+        self.assertIn("ys-ai-change-flow", names)
         self.assertIn("ys-project-governance", names)
         self.assertIn("ys-doc-check", names)
         self.assertIn("ys-ui-discipline", names)
@@ -388,6 +388,50 @@ class SkillsTest(unittest.TestCase):
         with patch.dict(os.environ, {"PI_CONFIG_DIR": "../escape"}, clear=False):
             with self.assertRaisesRegex(ValueError, "路径跳转"):
                 list(skills_mod.roots_for(self.home, isolated=False))
+
+    def test_legacy_state_migrates_only_fingerprint_matching_paths(self):
+        # 单数目录旧受管记录：内容完好且指纹一致的导入；手改过的跳过；旧文件保留。
+        from skills_store import path_key
+        legacy_root = self.home / ".local/state/agent-governance/skills"
+        legacy_root.mkdir(parents=True, exist_ok=True)
+        good = self.target(".agents/skills")
+        modified = self.target(".dsh/skills")
+        self.command("sync")
+        self.write_skill(good, "Release one")
+        self.write_skill(modified, "Hand edited")
+        old_state = {
+            "managed": {
+                str(good): path_key(good),
+                str(modified): ["directory", "stale-fingerprint"],
+            },
+            "latest": None,
+            "applied": None,
+        }
+        (legacy_root / "state.json").write_text(json.dumps(old_state))
+
+        # 清空新状态，模拟新目录首次运行。
+        new_state = self.home / ".local/state/agents-governance/skills/state.json"
+        new_state.unlink(missing_ok=True)
+        output = self.command("sync", "--keep-conflicts")
+        self.assertIn("已迁移", output)
+        migrated = json.loads(new_state.read_text())
+        self.assertIn(str(good), migrated["managed"])
+        self.assertNotIn(str(modified), migrated["managed"])
+        self.assertTrue((legacy_root / "state.json").is_file())
+
+    def test_keep_conflicts_preserves_hand_edits_and_returns_zero(self):
+        # 常规安装的默认策略：手改的受管目录与非受管同名目录都保留，报告但不失败。
+        self.command("sync")
+        edited = self.target(".dsh/skills")
+        self.write_skill(edited, "Manual local edit")
+        manual = self.target(".agents/skills")
+        shutil.rmtree(manual)
+        self.write_skill(manual, "Old manual install")
+
+        output = self.command("sync", "--keep-conflicts")
+        self.assertIn("Manual local edit", (edited / "SKILL.md").read_text())
+        self.assertIn("Old manual install", (manual / "SKILL.md").read_text())
+        self.assertIn("保留", output)
 
     def test_adopt_all_overwrites_conflicts_and_rolls_back(self):
         # 1) 未受管冲突目录；2) 指向外部目录的软链；3) 先同步再手工修改的受管目录。

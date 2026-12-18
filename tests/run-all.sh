@@ -13,6 +13,8 @@ SUITES=(
   tests/check-rule-paths.sh
   tests/check-bootstrap.sh
   tests/check-gov-cli.sh
+  tests/release-meta.sh
+  tests/deploy.sh
   tests/distribute.sh
   tests/sync-project-governance.sh
   tests/init-project-governance.sh

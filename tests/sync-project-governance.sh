@@ -178,14 +178,14 @@ fi
 # 未提交但自洽的脚本产物在「新版本再次同步」时必须通过前置检查与写入循环二次校验。
 resync_repo="$TEST_ROOT/resync-repo"
 mkdir -p "$resync_repo/global" "$resync_repo/scripts/internal" "$resync_repo/templates/project" \
-  "$resync_repo/tests" "$resync_repo/.github" "$resync_repo/.githooks" "$resync_repo/skills/local/ai-change-flow"
+  "$resync_repo/tests" "$resync_repo/.github" "$resync_repo/.githooks" "$resync_repo/skills/local/ys-ai-change-flow"
 printf 'global rules\n' >"$resync_repo/global/AGENTS.md"
 printf 'tests\n' >"$resync_repo/tests/placeholder.sh"
 printf 'owners\n' >"$resync_repo/.github/CODEOWNERS"
 printf 'hook\n' >"$resync_repo/.githooks/commit-msg"
 printf 'readme\n' >"$resync_repo/README.md"
 printf 'onboarding\n' >"$resync_repo/onboarding.md"
-printf 'skill\n' >"$resync_repo/skills/local/ai-change-flow/SKILL.md"
+printf 'skill\n' >"$resync_repo/skills/local/ys-ai-change-flow/SKILL.md"
 printf 'checker\n' >"$resync_repo/scripts/check-commit-attribution.sh"
 printf 'distributor\n' >"$resync_repo/scripts/internal/distribute.sh"
 cp "$GOV" "$resync_repo/scripts/gov"

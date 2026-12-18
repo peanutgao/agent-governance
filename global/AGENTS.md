@@ -42,7 +42,7 @@
 
 | 情形 | Skill |
 | --- | --- |
-| L2 变更、非显然/跨模块 Bug、高风险独立复核、V2–V3 与锁细则 | `ai-change-flow` |
+| L2 变更、非显然/跨模块 Bug、高风险独立复核、V2–V3 与锁细则 | `ys-ai-change-flow` |
 | 需求或方案深度澄清 | `grilling` |
 | 建项、设备/存量接入、老项目整理、跨仓治理 | `ys-project-governance` |
 | 文档巡检、Spec 保鲜、Todo 归档、豁免审计 | `ys-doc-check` |

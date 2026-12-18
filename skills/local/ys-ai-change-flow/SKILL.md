@@ -1,5 +1,5 @@
 ---
-name: ai-change-flow
+name: ys-ai-change-flow
 description: Detailed change flow for L2 contract/architecture changes, non-obvious or cross-module bugs, requirement changes, independent proposal review, and V2–V3 async verification or shared-worktree locking. Load when a task is classified L2, a bug's root cause is unclear or spans modules, approved behavior must change, a long autonomous task needs acceptance criteria, a plan hits an independent-review gate, or heavy verification must be queued. Routine L0/L1 work follows the global baseline instead.
 ---
 

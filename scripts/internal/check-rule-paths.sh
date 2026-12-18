@@ -23,8 +23,8 @@ REPO_RULE_FILES=(
   README.md
   onboarding.md
   skills/README.md
-  skills/local/ai-change-flow/SKILL.md
-  skills/local/ai-change-flow/references/full-flow.md
+  skills/local/ys-ai-change-flow/SKILL.md
+  skills/local/ys-ai-change-flow/references/full-flow.md
   skills/local/ys-project-governance/SKILL.md
   skills/local/ys-project-governance/references/new-project-stages.md
   skills/local/ys-project-governance/references/existing-repo-onboarding.md
@@ -43,7 +43,7 @@ INSTALLED_RULE_FILES=(
   README.md
   onboarding.md
   skills/README.md
-  skills/local/ai-change-flow/SKILL.md
+  skills/local/ys-ai-change-flow/SKILL.md
   skills/local/ys-project-governance/SKILL.md
   skills/local/ys-doc-check/SKILL.md
   skills/local/ys-ui-discipline/SKILL.md

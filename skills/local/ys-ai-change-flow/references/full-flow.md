@@ -1,6 +1,6 @@
 # AI Change & Implementation Reference
 
-> 本文件是 `ai-change-flow` Skill 的按需查阅细则，保留所有防错硬护栏与操作边界，不要求整篇加载。按需用 `grep -n '^## ' full-flow.md` 定位具体小节。
+> 本文件是 `ys-ai-change-flow` Skill 的按需查阅细则，保留所有防错硬护栏与操作边界，不要求整篇加载。按需用 `grep -n '^## ' full-flow.md` 定位具体小节。
 
 ## 1. 问题定性与真相边界
 

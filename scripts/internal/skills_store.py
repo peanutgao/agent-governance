@@ -152,6 +152,64 @@ def inside(path, parent):
     return path == parent or parent in path.parents
 
 
+LEGACY_STATE_REL = Path(".local/state/agent-governance/skills/state.json")
+
+
+def migrate_legacy_state(store, state):
+    """把单数目录的旧受管记录并入新状态。
+
+    仅在新受管表为空、旧记录路径位于本用户目录、且当前文件指纹与旧指纹完全一致时导入。
+    其余 reuse / 手改 / 越界记录一概不接管；旧状态文件保留，不删除。
+    返回 (导入条数, 跳过条数)。
+    """
+    legacy = store.device / LEGACY_STATE_REL
+    if not legacy.is_file() or state.get("managed"):
+        return 0, 0
+    try:
+        old = read_json(legacy)
+    except (OSError, ValueError):
+        return 0, 0
+    old_managed = old.get("managed")
+    if not isinstance(old_managed, dict) or not old_managed:
+        return 0, 0
+
+    imported = {}
+    skipped = 0
+    for raw_path, fingerprint in old_managed.items():
+        if not isinstance(raw_path, str) or ".." in Path(raw_path).parts:
+            skipped += 1
+            continue
+        path = Path(raw_path)
+        try:
+            resolved = path.resolve()
+        except (OSError, RuntimeError):
+            skipped += 1
+            continue
+        if not inside(resolved, store.device) or not inside(Path(raw_path).parent, store.device):
+            skipped += 1
+            continue
+        if store.destination(path) != path:
+            skipped += 1
+            continue
+        # 三方匹配：旧归属记录 + 当前路径存在 + 当前指纹与旧指纹一致。
+        # 手改过的、已消失的、越界的记录一律跳过，不接管。
+        if not isinstance(fingerprint, list) or path_key(path) != fingerprint:
+            skipped += 1
+            continue
+        imported[raw_path] = fingerprint
+
+    if imported:
+        managed = dict(state.get("managed") or {})
+        managed.update(imported)
+        updated = dict(state)
+        updated["managed"] = managed
+        updated["migratedFrom"] = str(legacy)
+        if "mode" not in updated and isinstance(old.get("mode"), str):
+            updated["mode"] = old["mode"]
+        write_json(store.state_path, updated)
+    return len(imported), skipped
+
+
 class Store:
     def __init__(self, root, device, allow_external=False):
         self.root = root

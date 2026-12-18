@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
 sys.dont_write_bytecode = True
-from skills_store import Store, content_key, inside, lock_file, path_key, read_json, remove_tree
+from skills_store import Store, content_key, inside, lock_file, migrate_legacy_state, path_key, read_json, remove_tree
 
 
 REPO = Path(__file__).resolve().parents[2]
@@ -464,6 +464,9 @@ def report(targets, state):
 
 
 def sync(args, skills, roots, store, state, mode="personal"):
+    # --keep-conflicts 用于常规安装：保留用户手改与非受管同名内容，报告但不视为失败。
+    # 它与显式接管（--adopt*）互斥，由 main 的参数校验保证。
+    keep_conflicts = getattr(args, "keep_conflicts", False)
     selected = set(args.adopt)
     if selected:
         current_plan = make_plan(skills, roots, store, state, set())
@@ -492,7 +495,14 @@ def sync(args, skills, roots, store, state, mode="personal"):
         print(f"已同步 {len(changes)} 个路径（mode={mode}）。")
     elif state.get("mode") != mode and (store.state_path.exists() or mode != "personal"):
         store.save_mode(state, mode)
-    return int(any(target.action == "conflict" for target in plan))
+    conflicts = [target for target in plan if target.action == "conflict"]
+    if conflicts:
+        print(f"Skills: 保留 {len(conflicts)} 处已有内容（未接管）：", file=sys.stderr)
+        for target in conflicts:
+            print(f"  conflict  {target.identifier}  {target.path}", file=sys.stderr)
+        if keep_conflicts:
+            return 0
+    return int(bool(conflicts))
 
 
 def clean(all_skills, mode_skills, roots, store, state, remove_extra=False):
@@ -549,16 +559,19 @@ def main():
     parser.add_argument("--proxy", help="HTTP or SOCKS proxy for GitHub downloads / 下载代理")
     parser.add_argument("--overwrite", "--adopt", dest="adopt", action="append", default=[], metavar="TOOL:SKILL", help="Overwrite a specific conflicting skill (alias: --adopt) / 覆盖指定冲突项")
     parser.add_argument("--overwrite-all", "--adopt-all", dest="adopt_all", action="store_true", help="Overwrite all conflicting skills with rollback snapshot (alias: --adopt-all) / 覆盖全部同名冲突")
+    parser.add_argument("--keep-conflicts", dest="keep_conflicts", action="store_true", help="Keep existing conflicting skills and report without failing (default for install) / 保留冲突项并报告，不视为失败")
     parser.add_argument("--extra", action="store_true", help="With clean: also remove managed skills outside the active mode / 一并清理超出当前模式的副本")
     args = parser.parse_args()
-    if (args.adopt or args.adopt_all or args.proxy) and args.command != "sync":
-        parser.error("--overwrite、--overwrite-all（--adopt*）和 --proxy 仅用于 sync")
+    if (args.adopt or args.adopt_all or args.proxy or args.keep_conflicts) and args.command != "sync":
+        parser.error("--overwrite、--overwrite-all（--adopt*）、--keep-conflicts 和 --proxy 仅用于 sync")
     if args.extra and args.command not in {"clean", "prune"}:
         parser.error("--extra 仅用于 clean")
     if args.mode and args.command == "rollback":
         parser.error("--mode 不能用于 rollback")
     if args.adopt and args.adopt_all:
         parser.error("--overwrite 与 --overwrite-all 不能同时使用")
+    if args.keep_conflicts and (args.adopt or args.adopt_all):
+        parser.error("--keep-conflicts 不能与 --overwrite / --overwrite-all 同时使用")
     try:
         device = (args.home or Path.home()).resolve(strict=True)
         state_root = (device / ".local/state/agents-governance/skills").resolve()
@@ -570,6 +583,9 @@ def main():
             if store.pending.exists():
                 raise ValueError("检测到中断的同步。运行 sync、clean 或 rollback 恢复后再查看状态。")
             state = store.state()
+            legacy = device / ".local/state/agent-governance/skills/state.json"
+            if legacy.is_file() and not state.get("managed"):
+                print(f"提示: 检测到旧目录受管记录（{legacy}），下次 sync/clean 将按指纹迁移。", file=sys.stderr)
             mode = resolve_mode(args.mode, state)
             skills = load_skills(mode)
             roots = list(roots_for(device, args.home is not None))
@@ -583,6 +599,9 @@ def main():
         with (state_root / "lock").open("a+b") as lock:
             lock_file(lock)
             store.recover()
+            migrated, skipped = migrate_legacy_state(store, store.state())
+            if migrated:
+                print(f"已迁移 {migrated} 条旧目录受管记录（跳过 {skipped} 条不匹配项；旧状态文件保留）。")
             state = store.state()
             if args.command == "rollback":
                 print(f"已回退 {store.rollback(state)} 个路径。")

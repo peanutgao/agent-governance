@@ -242,7 +242,7 @@
       "type": "local",
       "upstream": "https://github.com/peanutgao/agents-governance"
     },
-    "ai-change-flow": {
+    "ys-ai-change-flow": {
       "tier": "core",
       "type": "local",
       "upstream": "https://github.com/peanutgao/agents-governance"

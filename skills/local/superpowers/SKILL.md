@@ -5,7 +5,7 @@ description: "Opt-in structured planning and execution workflow for new projects
 
 # Superpowers
 
-按需使用的结构化规划与实施流程，配合 `global/AGENTS.md` 与 `ai-change-flow` 用于从零建项或大型跨模块重构。
+按需使用的结构化规划与实施流程，配合 `global/AGENTS.md` 与 `ys-ai-change-flow` 用于从零建项或大型跨模块重构。
 
 > 本 Skill 是**可选流程工具**，不是固定前置步骤：
 > - L0 文案/文档修改与普通 L1 局部实现直接按 `global/AGENTS.md` 执行，不套用本流程；
@@ -27,7 +27,7 @@ description: "Opt-in structured planning and execution workflow for new projects
 
 ### 2. Design Validation（设计确认与独立复核）
 - 将关键架构决定拆成易评审的小块（边界、数据流、失败路径、兼容与迁移影响），与用户对齐；
-- 命中 `global/AGENTS.md` / `ai-change-flow` 高风险独立方案复核条件时，由独立 reviewer 减法优先复核通过后再进入实现；
+- 命中 `global/AGENTS.md` / `ys-ai-change-flow` 高风险独立方案复核条件时，由独立 reviewer 减法优先复核通过后再进入实现；
 - 需要长期保留的架构或契约决策写入项目约定的 `docs/adr/<Module>/`。
 
 ### 3. Implementation Planning（可执行任务拆解）

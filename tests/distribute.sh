@@ -42,7 +42,7 @@ make_fixture() {
   local name="$1"
   local repo="$TEST_ROOT/$name/repo"
 
-  mkdir -p "$repo/global" "$repo/.github" "$repo/.githooks" "$repo/scripts/internal" "$repo/tests" "$repo/templates/project" "$repo/skills/local/ai-change-flow/references"
+  mkdir -p "$repo/global" "$repo/.github" "$repo/.githooks" "$repo/scripts/internal" "$repo/tests" "$repo/templates/project" "$repo/skills/local/ys-ai-change-flow/references"
   git init -q "$repo"
   git -C "$repo" config user.name "Joseph Koh"
   git -C "$repo" config user.email "joseph@example.com"
@@ -51,7 +51,7 @@ make_fixture() {
   git -C "$repo" config core.hooksPath "$TEST_ROOT/empty-hooks"
 
   printf 'global rules v1\n' >"$repo/global/AGENTS.md"
-  printf 'skill flow v1\n' >"$repo/skills/local/ai-change-flow/references/full-flow.md"
+  printf 'skill flow v1\n' >"$repo/skills/local/ys-ai-change-flow/references/full-flow.md"
   printf 'owners\n' >"$repo/.github/CODEOWNERS"
   printf 'hook\n' >"$repo/.githooks/commit-msg"
   printf 'readme\n' >"$repo/README.md"

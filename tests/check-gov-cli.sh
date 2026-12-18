@@ -63,6 +63,9 @@ expect_code check-version-help 0 bash "$GOV" check version --help
 expect_code project-help 0 bash "$GOV" project --help
 expect_code verify-help 0 bash "$GOV" verify --help
 expect_code test-help 0 bash "$GOV" test --help
+expect_code status-help 0 bash "$GOV" status --json --allow-unhealthy
+expect_code version-cmd 0 bash "$GOV" version
+expect_code doctor-help 0 bash "$GOV" doctor --allow-unhealthy
 
 # 3. 缺参、空子命令、未知子命令与多余参数全部失败关闭（退出 2）。
 expect_code missing-cmd 2 bash "$GOV"
@@ -96,6 +99,8 @@ expect_code route-check-attr-alias 0 bash "$GOV" check attr --print-policy
 expect_code route-skills-help 0 bash "$GOV" skills --help
 expect_code route-project-sync-help 0 bash "$GOV" project sync --help
 expect_code route-project-verify-help 0 bash "$GOV" project verify --help
+expect_code project-status-missing-target 2 bash "$GOV" project status
+expect_code project-upgrade-help 0 bash "$GOV" project upgrade --help
 expect_code route-verify-doctor-help 0 bash "$GOV" verify doctor --help
 
 fake_home="$TEST_ROOT/fake-home"

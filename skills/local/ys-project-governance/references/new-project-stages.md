@@ -54,7 +54,7 @@
 1. **优先成熟开源方案**：针对核心基础设施域（UI 底座、网络、校验、日志、ORM/持久化、状态管理、测试框架），列出候选对比（社区成熟度、近 12 个月发布活性、类型/接口契约、维护成本），确认后登记到 `<project>/docs/architecture/tech-stack.md`（多端写各自 `<app>/docs/architecture/tech-stack.md`），明确**禁止自研领域**。
 2. **锁定架构 ADR**：把不可轻易逆转的架构决定（分层边界、依赖方向、封装契约）记录到 `<project>/docs/adr/<Module>/`。
 3. **落首版 Spec 与 Todo**：确认后的首期核心需求写入 `<project>/docs/specs/<Module>/` 并登记索引；用 `superpowers` 拆解出可执行、带验收命令的 `<project>/docs/todos/001-bootstrap.md`。
-4. **独立方案复核**：新项目基础架构强制命中独立方案复核门禁（见 `ai-change-flow` Skill），独立 Reviewer 审查通过后才进入 Stage 3。
+4. **独立方案复核**：新项目基础架构强制命中独立方案复核门禁（见 `ys-ai-change-flow` Skill），独立 Reviewer 审查通过后才进入 Stage 3。
 
 ## Stage 3：最小基建、二次封装与原生 Linter 先行（Foundation First）
 

@@ -517,6 +517,8 @@ run_local_checks() {
     tests/check-rule-paths.sh
     tests/check-bootstrap.sh
     tests/check-gov-cli.sh
+    tests/release-meta.sh
+    tests/deploy.sh
     tests/check-hook.sh
     tests/sync-project-governance.sh
     tests/check-version-bump.sh

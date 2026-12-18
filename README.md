@@ -104,14 +104,22 @@ Markdown rules are advisory context, not a hard sandbox. Hard guardrails are sep
 ## Distributing & Updating / 分发、校验与回滚
 
 ```bash
-bash scripts/gov install [--mode personal|team|core]
-bash scripts/gov update [--version main|latest|vX.Y.Z] [--mode personal|team|core] [--check-only]
+bash scripts/gov install [--mode personal|team|core] [--overwrite-all]
+bash scripts/gov status [--json]             # Whole-device status / 整机状态
+bash scripts/gov version                     # Installed version + channel / 版本与渠道
+bash scripts/gov doctor                      # Read-only diagnosis / 只读诊断
+bash scripts/gov repair                      # Recover interrupted state / 修复安装
+bash scripts/gov rollback                    # Roll back last deployment / 整体回滚
+bash scripts/gov update [--version main|latest|vX.Y.Z] [--mode <mode>] [--check-only]
 bash scripts/gov distribute --check          # Verify installed copies match repo / 校验本机副本
 bash scripts/gov distribute --list-targets   # List target paths only / 只看目标清单
-bash scripts/gov distribute --rollback       # Roll back to previous snapshot / 回滚到上次快照
 ```
 
-`gov update` explicitly pulls the requested branch/tag, re-runs `gov install`, and cleans retired Skills (no background cron/daemon). Interactive `gov install` runs a 24-hour throttled read-only tag check and prints a one-line upgrade hint when a newer tag exists (disable via `AGENTS_GOVERNANCE_NO_UPDATE_CHECK=1`).
+`gov install` runs a single deployment transaction (rules + Skills + retired cleanup + verification) tracked in `installation.json` under the device state directory; on failure it compensates in reverse order. By default existing hand-edited / non-managed Skills are **kept and reported**; pass `--overwrite-all` to take them over explicitly. `gov status` is the source of truth for whether the whole device is installed, not `.gov-version` alone.
+
+`gov update` resolves the target with the same parser used by `--check-only`: query failures and missing tags return non-zero, implicit downgrades are refused (use explicit rollback instead), and the exact target SHA is shown for both check and apply. Interactive `gov install` runs a 24-hour throttled read-only tag check (disable via `AGENTS_GOVERNANCE_NO_UPDATE_CHECK=1`).
+
+A stable `gov` entry point is installed to `~/.local/bin/gov` by the bootstrapper; it locates the managed repo without depending on the current directory (override with `AGENTS_GOVERNANCE_REPO`).
 
 Before writing, `distribute` checks: clean rule paths, strictly increasing SemVer in `VERSION`, local syntax + test suites, and remote freshness against `origin` (or exact tag match when `AGENTS_GOVERNANCE_PINNED_TAG` is set). All managed targets + `.gov-version` are snapshotted atomically under `~/.codex/.gov-backup/` (keeps last 10 by default, configurable via `AGENTS_GOVERNANCE_BACKUP_KEEP`).
 
@@ -135,7 +143,7 @@ bash scripts/gov check author --print-policy # Inspect commit-author & AI-disclo
 
 | Scenario / 场景 | Loaded Skill / 加载 |
 |---|---|
-| L2 changes, non-obvious bugs, requirement gates, independent review | [`ai-change-flow`](skills/local/ai-change-flow/SKILL.md) |
+| L2 changes, non-obvious bugs, requirement gates, independent review | [`ys-ai-change-flow`](skills/local/ys-ai-change-flow/SKILL.md) |
 | Unclear requirements or design trade-offs | [`grilling`](skills/local/grilling/SKILL.md) |
 | New project setup, legacy onboarding, cross-repo governance | [`ys-project-governance`](skills/local/ys-project-governance/SKILL.md) |
 | Periodic doc checks, Spec drift, Todo archiving, rule cleanup | [`ys-doc-check`](skills/local/ys-doc-check/SKILL.md) |
@@ -203,7 +211,7 @@ bash scripts/gov project verify --target /path/to/project [--replace-verifier]
 
 ## Modifying & Testing This Repo / 修改与测试
 
-1. Edit rules (`global/AGENTS.md`, `templates/project/AI-GOVERNANCE.md`, `skills/local/ai-change-flow/`) or scripts.
+1. Edit rules (`global/AGENTS.md`, `templates/project/AI-GOVERNANCE.md`, `skills/local/ys-ai-change-flow/`) or scripts.
 2. Bump `VERSION` (strict SemVer).
 3. Run `bash scripts/gov test` (runs all 11 isolated suites in `tests/run-all.sh`).
 4. Commit and push; update other devices via `git pull --ff-only && bash scripts/gov install`.

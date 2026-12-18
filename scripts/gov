@@ -6,6 +6,11 @@
 #
 # 命令:
 #   install                                一键分发全局规则并同步全部 Skills
+#   status [--json] [--allow-unhealthy]     整机状态：版本/规则/Skills/冲突/事务
+#   version                                显示安装版本、发布渠道与目标提交
+#   doctor [--allow-unhealthy]             整机只读诊断
+#   repair                                 修复安装（恢复中断事务 / 重建状态）
+#   rollback                               整体回滚最近一次部署
 #   claude [--project <dir>] [--cleanup]    复查 Claude Code 历史宽泛授权
 #   distribute [args...]                   分发全局基线（--check / --rollback / --list-targets）
 #   skills <subcmd> [args...]              管理全局 Skills（plan / sync / status / prune / rollback）
@@ -104,7 +109,13 @@ usage() {
   bash scripts/gov <command> [args...]
 
 命令:
-  install [--mode <personal|team|core>]         一键分发全局规则并同步对应分层 Skills
+  install [--mode <personal|team|core>] [--overwrite-all]
+                                                一键分发规则并同步 Skills（默认保护已有修改）
+  status [--json] [--allow-unhealthy]           整机状态：版本/规则/Skills/冲突/事务
+  version                                      显示安装版本、发布渠道与目标提交
+  doctor [--allow-unhealthy]                   整机只读诊断
+  repair                                       修复安装（恢复中断事务 / 重建状态）
+  rollback                                     整体回滚最近一次部署
   update [--version main|latest|vX.Y.Z] [--mode <mode>] [--check-only]
                                                 显式拉取新版、重新部署并清理已退役 Skill（无常驻任务）
   claude [--project <dir>] [--cleanup]          Claude 官方最佳实践：复查历史授权，默认只读
@@ -141,6 +152,8 @@ usage_project() {
   bash scripts/gov project init --target <dir> [--project-name <name>] [--mode <personal|team>] [--apps <a,b>] [--add-app <c>] [--dry-run]
   bash scripts/gov project sync --root <workspace> [--repos <a,b>] [--check]
   bash scripts/gov project verify --target <dir> [--dry-run] [--replace-verifier]
+  bash scripts/gov project status --target <dir>       # 只读列出项目治理组件状态
+  bash scripts/gov project upgrade --target <dir>      # 只读升级预览（dry-run，不修改业务仓）
 USAGE
 }
 
@@ -159,31 +172,38 @@ case "$cmd" in
     ;;
   install)
     install_mode=""
+    install_overwrite=0
     while [[ "$#" -gt 0 ]]; do
       case "$1" in
         -h|--help)
-          printf '用法: bash scripts/gov install [--mode <personal|team|core>]\n'
+          printf '用法: bash scripts/gov install [--mode <personal|team|core>] [--overwrite-all]\n'
           exit 0
           ;;
         --mode)
-          [[ "$#" -ge 2 ]] || { printf '用法: bash scripts/gov install [--mode <personal|team|core>]\n' >&2; exit 2; }
+          [[ "$#" -ge 2 ]] || { printf '用法: bash scripts/gov install [--mode <personal|team|core>] [--overwrite-all]\n' >&2; exit 2; }
           case "$2" in
             personal|team|core) install_mode="$2" ;;
             *) printf '错误: 无效的 mode: %s（可选: personal / team / core）\n' "$2" >&2; exit 2 ;;
           esac
           shift 2
           ;;
+        --overwrite-all)
+          install_overwrite=1
+          shift
+          ;;
         *)
-          printf '用法: bash scripts/gov install [--mode <personal|team|core>]\n' >&2
+          printf '用法: bash scripts/gov install [--mode <personal|team|core>] [--overwrite-all]\n' >&2
           exit 2
           ;;
       esac
     done
     resolve_python
-    bash "$INTERNAL_DIR/distribute.sh"
-    sync_args=(sync --overwrite-all)
-    [[ -z "$install_mode" ]] || sync_args+=(--mode "$install_mode")
-    "$PY_CMD" "$INTERNAL_DIR/skills.py" "${sync_args[@]}"
+    deploy_args=()
+    [[ -z "$install_mode" ]] || deploy_args+=(--mode "$install_mode")
+    (( install_overwrite == 0 )) || deploy_args+=(--overwrite-all)
+    # 统一事务：规则分发 + Skills + 清理 + 验收在 deploy.py 内编排，
+    # 失败时逆序补偿，installation.json 为整机状态真相源。
+    "$PY_CMD" "$INTERNAL_DIR/deploy.py" "${deploy_args[@]}" || return $?
     printf 'Claude 官方最佳实践建议复查历史宽泛授权。只读预览：bash scripts/gov claude\n'
     if [[ -t 0 && -t 1 ]] && read -r -p '现在检查用户配置并逐项询问是否移除？[y/N] ' answer; then
       case "$answer" in
@@ -194,6 +214,10 @@ case "$cmd" in
     ;;
   update)
     exec bash "$INTERNAL_DIR/update.sh" "$@"
+    ;;
+  status|version|doctor|repair|rollback)
+    resolve_python
+    exec "$PY_CMD" "$INTERNAL_DIR/gov_status.py" "$cmd" "$@"
     ;;
   claude)
     resolve_python
@@ -276,6 +300,10 @@ case "$cmd" in
       verify)
         resolve_python
         exec "$PY_CMD" "$INTERNAL_DIR/init_project_governance.py" verify "$@"
+        ;;
+      status|upgrade)
+        resolve_python
+        exec "$PY_CMD" "$INTERNAL_DIR/project_upgrade.py" "$sub" "$@"
         ;;
       *)
         printf '错误: 未知的 project 子命令: %s\n' "$sub" >&2

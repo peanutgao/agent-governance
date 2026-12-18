@@ -29,7 +29,7 @@ report() {
 make_fixture() {
   local name="$1"
   local repo="$TEST_ROOT/$name"
-  mkdir -p "$repo/scripts/internal" "$repo/global" "$repo/templates/project" "$repo/skills/local/ai-change-flow/references"
+  mkdir -p "$repo/scripts/internal" "$repo/global" "$repo/templates/project" "$repo/skills/local/ys-ai-change-flow/references"
   mkdir -p "$repo/$KIT"
   cp "$ROOT_DIR/$KIT/"{_python.sh,check-doc-links.py} "$repo/$KIT/"
   cp "$ROOT_DIR/scripts/gov" "$repo/scripts/gov"
@@ -40,8 +40,8 @@ make_fixture() {
   printf 'placeholder\n' >"$repo/README.md"
   printf 'placeholder\n' >"$repo/onboarding.md"
   printf 'placeholder\n' >"$repo/skills/README.md"
-  printf 'placeholder\n' >"$repo/skills/local/ai-change-flow/SKILL.md"
-  printf 'placeholder\n' >"$repo/skills/local/ai-change-flow/references/full-flow.md"
+  printf 'placeholder\n' >"$repo/skills/local/ys-ai-change-flow/SKILL.md"
+  printf 'placeholder\n' >"$repo/skills/local/ys-ai-change-flow/references/full-flow.md"
   printf '%s\n' "$repo"
 }
 
@@ -57,7 +57,7 @@ fi
 # 2. 合法仓内相对路径、Skill 内 references/ 相对路径与 Markdown 锚点链接应当通过且计数 > 0。
 repo="$(make_fixture valid-repo)"
 printf '主规则见 `global/AGENTS.md`、脚本见 `scripts/gov`，说明见 [指南](onboarding.md#section)。\n' >"$repo/AGENTS.md"
-printf '正文见 `references/full-flow.md`。\n' >"$repo/skills/local/ai-change-flow/SKILL.md"
+printf '正文见 `references/full-flow.md`。\n' >"$repo/skills/local/ys-ai-change-flow/SKILL.md"
 if bash "$repo/scripts/gov" check paths >"$TEST_ROOT/valid-repo.out" 2>&1 &&
   grep -Eq '规则内 ([4-9]|[1-9][0-9]+) 条仓内路径引用全部可达' "$TEST_ROOT/valid-repo.out"; then
   report valid-repo-paths-pass 1
@@ -144,7 +144,7 @@ fi
 repo="$(make_fixture missing-repo)"
 mkdir -p "$repo/docs/specs" "$repo/docs/guides"
 printf '过时引用 `global/ai-change-implementation-prompt.md` 与 [坏链](does-not-exist.md)。\n' >"$repo/AGENTS.md"
-printf '正文见 `references/missing-flow.md`。\n' >"$repo/skills/local/ai-change-flow/SKILL.md"
+printf '正文见 `references/missing-flow.md`。\n' >"$repo/skills/local/ys-ai-change-flow/SKILL.md"
 cat >"$repo/docs/specs/README.md" <<'EOF'
 - **Code-Anchors**: `global/AGENTS.md`（注释1）, `docs/specs/TOTALLY_MISSING.py`, `global/AGENTS.md`（注释2）
 - **Related Spec**: `docs/specs/missing-anchor.md`

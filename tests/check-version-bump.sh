@@ -20,13 +20,13 @@ make_fixture() {
   local candidate_version="$3"
   local repo="$TEST_ROOT/$name"
 
-  mkdir -p "$repo/global" "$repo/.github" "$repo/.githooks" "$repo/scripts/internal" "$repo/tests" "$repo/templates/project" "$repo/skills/local/ai-change-flow/references"
+  mkdir -p "$repo/global" "$repo/.github" "$repo/.githooks" "$repo/scripts/internal" "$repo/tests" "$repo/templates/project" "$repo/skills/local/ys-ai-change-flow/references"
   git init -q "$repo"
   git -C "$repo" config user.name "Joseph Koh"
   git -C "$repo" config user.email "joseph@example.com"
 
   printf 'baseline global rules\n' >"$repo/global/AGENTS.md"
-  printf 'baseline skill flow\n' >"$repo/skills/local/ai-change-flow/references/full-flow.md"
+  printf 'baseline skill flow\n' >"$repo/skills/local/ys-ai-change-flow/references/full-flow.md"
   printf 'baseline owners\n' >"$repo/.github/CODEOWNERS"
   printf 'baseline hook\n' >"$repo/.githooks/commit-msg"
   printf 'baseline readme\n' >"$repo/README.md"
@@ -103,9 +103,9 @@ expect_version_result non-monotonic 1 "$non_monotonic_repo" '递增'
 expect_version_result extra-text 1 "$extra_text_repo" 'SemVer'
 
 git -C "$valid_repo" config status.showUntrackedFiles no
-printf 'unreleased skill\n' >"$valid_repo/skills/local/ai-change-flow/new.md"
-expect_version_result hidden-untracked-rule 1 "$valid_repo" 'skills/local/ai-change-flow/new.md'
-rm "$valid_repo/skills/local/ai-change-flow/new.md"
+printf 'unreleased skill\n' >"$valid_repo/skills/local/ys-ai-change-flow/new.md"
+expect_version_result hidden-untracked-rule 1 "$valid_repo" 'skills/local/ys-ai-change-flow/new.md'
+rm "$valid_repo/skills/local/ys-ai-change-flow/new.md"
 
 # 改 global 规则不 bump 必须拒绝
 printf 'unreleased rule\n' >>"$valid_repo/global/AGENTS.md"
@@ -115,8 +115,8 @@ expect_version_result changed-rules-without-version 1 "$valid_repo"
 
 # 改 skills/ 详细流程不 bump 必须拒绝
 skills_repo="$(make_fixture skills-bump 1.0.0 1.0.1)"
-printf 'unreleased skill flow\n' >>"$skills_repo/skills/local/ai-change-flow/references/full-flow.md"
-git -C "$skills_repo" add skills/local/ai-change-flow/references/full-flow.md
+printf 'unreleased skill flow\n' >>"$skills_repo/skills/local/ys-ai-change-flow/references/full-flow.md"
+git -C "$skills_repo" add skills/local/ys-ai-change-flow/references/full-flow.md
 git -C "$skills_repo" commit -q -m 'docs: edit skill flow without version bump'
 expect_version_result changed-skills-without-version 1 "$skills_repo"
 
