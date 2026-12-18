@@ -3,13 +3,14 @@ set -euo pipefail
 
 # 隔离宿主机环境变量，避免外部工具目录配置或保留策略污染测试夹具。
 unset CLAUDE_CONFIG_DIR PI_CODING_AGENT_DIR XDG_CONFIG_HOME OPENCODE_CONFIG_DIR \
-  DSH_HOME WORKBUDDY_CONFIG_DIR OMP_PROFILE PI_PROFILE PI_CONFIG_DIR \
-  AGENT_GOVERNANCE_ALLOW_EXTERNAL_TARGETS AGENT_GOVERNANCE_BACKUP_KEEP
+  DSH_HOME WORKBUDDY_CONFIG_DIR ZCODE_HOME OMP_PROFILE PI_PROFILE PI_CONFIG_DIR \
+  AGENTS_GOVERNANCE_ALLOW_EXTERNAL_TARGETS AGENTS_GOVERNANCE_BACKUP_KEEP \
+  AGENTS_GOVERNANCE_PINNED_TAG AGENTS_GOVERNANCE_MODE AGENTS_GOVERNANCE_VERSION
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TMP_BASE="${TMPDIR:-/tmp}"
 TMP_BASE="${TMP_BASE%/}"
-TEST_ROOT="$(mktemp -d "$TMP_BASE/agent-governance-distribute.XXXXXX")"
+TEST_ROOT="$(mktemp -d "$TMP_BASE/agents-governance-distribute.XXXXXX")"
 native_windows=0
 case "$(uname -s)" in
   MINGW*|MSYS*)
@@ -292,8 +293,9 @@ expect_symlink_or_copy link-omp "$canonical" "$targets_home/.omp/agent/AGENTS.md
 expect_symlink_or_copy link-zed "$canonical" "$targets_home/.config/zed/AGENTS.md"
 expect_symlink_or_copy link-amp "$canonical" "$targets_home/.config/amp/AGENTS.md"
 expect_symlink_or_copy link-antigravity "$canonical" "$targets_home/.gemini/AGENTS.md"
+expect_symlink_or_copy link-zcode "$canonical" "$targets_home/.zcode/AGENTS.md"
 
-workbuddy_rule="$targets_home/.workbuddy-ai/rules/agent-governance.md"
+workbuddy_rule="$targets_home/.workbuddy-ai/rules/agents-governance.md"
 if [[ -f "$workbuddy_rule" ]] && grep -q '^alwaysApply: true$' "$workbuddy_rule"; then
   printf 'PASS workbuddy-rule-frontmatter\n'
 else
@@ -407,13 +409,13 @@ else
   failures=$((failures + 1))
 fi
 
-# 8b. 共享工作目录入口按 AGENT_GOVERNANCE_SHARED_WORK_DIR 显式开启；未开启时 --check 报出旧版遗留副本。
+# 8b. 共享工作目录入口按 AGENTS_GOVERNANCE_SHARED_WORK_DIR 显式开启；未开启时 --check 报出旧版遗留副本。
 shared_repo="$(make_fixture shared/work)"
 shared_home="$TEST_ROOT/shared"
 shared_dir="$shared_home/work"
-AGENT_GOVERNANCE_SHARED_WORK_DIR="$shared_dir" run_distribution "$shared_repo" "$shared_home"
+AGENTS_GOVERNANCE_SHARED_WORK_DIR="$shared_dir" run_distribution "$shared_repo" "$shared_home"
 expect_same_content copy-shared-work-claude "$shared_repo/global/AGENTS.md" "$shared_dir/CLAUDE.md"
-if AGENT_GOVERNANCE_SHARED_WORK_DIR="$shared_dir" with_home "$shared_home" \
+if AGENTS_GOVERNANCE_SHARED_WORK_DIR="$shared_dir" with_home "$shared_home" \
   bash "$shared_repo/scripts/gov" distribute --check >"$TEST_ROOT/check-shared-clean.out" 2>&1; then
   printf 'PASS check-shared-work-claude-clean\n'
 else
@@ -450,7 +452,7 @@ for step in 1 2 3 4; do
   printf '1.0.%s\n' "$step" >"$retain_repo/VERSION"
   git -C "$retain_repo" add global/AGENTS.md VERSION
   git -C "$retain_repo" commit -q -m "chore: step $step"
-  AGENT_GOVERNANCE_BACKUP_KEEP=2 run_distribution "$retain_repo" "$retain_home"
+  AGENTS_GOVERNANCE_BACKUP_KEEP=2 run_distribution "$retain_repo" "$retain_home"
 done
 kept_count="$(ls -1d "$retain_home/.codex/.gov-backup"/[0-9]*/ 2>/dev/null | wc -l | tr -d ' ')"
 if [[ "$kept_count" -eq 2 ]]; then
@@ -474,9 +476,11 @@ custom_env_home="$TEST_ROOT/custom-env-home"
 mkdir -p "$custom_env_home"
 if with_home "$custom_env_home" env CLAUDE_CONFIG_DIR="$custom_env_home/.custom-claude" \
   OPENCODE_CONFIG_DIR="$custom_env_home/.custom-opencode" \
+  ZCODE_HOME="$custom_env_home/.custom-zcode" \
   bash "$targets_repo/scripts/gov" distribute --list-targets >"$TEST_ROOT/custom-env.out" 2>&1 &&
   grep -q "$custom_env_home/.custom-claude/CLAUDE.md" "$TEST_ROOT/custom-env.out" &&
-  grep -q "$custom_env_home/.custom-opencode/AGENTS.md" "$TEST_ROOT/custom-env.out"; then
+  grep -q "$custom_env_home/.custom-opencode/AGENTS.md" "$TEST_ROOT/custom-env.out" &&
+  grep -q "$custom_env_home/.custom-zcode/AGENTS.md" "$TEST_ROOT/custom-env.out"; then
   printf 'PASS honors-custom-tool-config-dirs\n'
 else
   printf 'FAIL honors-custom-tool-config-dirs\n' >&2
@@ -517,7 +521,7 @@ mkdir -p "$checks_home" "$checks_tmp"
 cat >"$checks_repo/tests/check-hook.sh" <<'SUITE'
 #!/usr/bin/env bash
 set -euo pipefail
-probe_dir="$(mktemp -d "${TMPDIR:-/tmp}/agent-governance-probe.XXXXXX")"
+probe_dir="$(mktemp -d "${TMPDIR:-/tmp}/agents-governance-probe.XXXXXX")"
 trap 'rm -rf "$probe_dir"' EXIT
 git init -q "$probe_dir"
 git -C "$probe_dir" config user.name "Probe User"
@@ -614,6 +618,37 @@ else
   printf 'FAIL fresh-machine-distributed-verify-runs-standalone\n' >&2
   cat "$TEST_ROOT/fresh-verify-help.out" >&2 || true
   failures=$((failures + 1))
+fi
+
+# 15. 锁定发布标签（AGENTS_GOVERNANCE_PINNED_TAG）在 detached HEAD 落后 origin 默认分支时仍允许分发，标签不匹配则失败关闭。
+pin_origin="$TEST_ROOT/pinned-tag/origin.git"
+git init -q --bare "$pin_origin"
+pin_repo="$(make_fixture pinned-tag)"
+pin_home="$TEST_ROOT/pinned-tag/home"
+pin_branch="$(git -C "$pin_repo" symbolic-ref --short HEAD)"
+git -C "$pin_repo" remote add origin "$pin_origin"
+git -C "$pin_repo" push -q -u origin "$pin_branch"
+git -C "$pin_repo" tag -a v1.0.0 -m "Release v1.0.0"
+git -C "$pin_repo" push -q origin v1.0.0
+printf '\n- newer main rule\n' >>"$pin_repo/global/AGENTS.md"
+printf '1.0.1\n' >"$pin_repo/VERSION"
+git -C "$pin_repo" add global/AGENTS.md VERSION
+git -C "$pin_repo" commit -q -m "feat: newer main commit"
+git -C "$pin_repo" push -q origin "$pin_branch"
+git -C "$pin_repo" checkout --detach -q v1.0.0
+if with_home "$pin_home" env AGENTS_GOVERNANCE_PINNED_TAG=v1.0.0 bash "$pin_repo/scripts/gov" distribute >"$TEST_ROOT/pinned-ok.out" 2>&1 &&
+   [[ "$(cat "$pin_home/.codex/.gov-version")" == "1.0.0" ]]; then
+  printf 'PASS pinned-tag-distributes-when-main-is-ahead\n'
+else
+  printf 'FAIL pinned-tag-distributes-when-main-is-ahead\n' >&2
+  cat "$TEST_ROOT/pinned-ok.out" >&2 || true
+  failures=$((failures + 1))
+fi
+if with_home "$pin_home" env AGENTS_GOVERNANCE_PINNED_TAG=v9.9.9 bash "$pin_repo/scripts/gov" distribute >"$TEST_ROOT/pinned-bad.out" 2>&1; then
+  printf 'FAIL pinned-tag-missing-tag-fails-closed\n' >&2
+  failures=$((failures + 1))
+else
+  printf 'PASS pinned-tag-missing-tag-fails-closed\n'
 fi
 
 if (( failures > 0 )); then

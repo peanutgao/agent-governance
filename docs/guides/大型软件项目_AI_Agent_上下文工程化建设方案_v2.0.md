@@ -1,6 +1,6 @@
 # 大型软件项目 AI Agent 上下文工程化建设方案
 
-> **版本**：v2.1（已与 `agent-governance` 落地工具链对齐）  
+> **版本**：v2.1（已与 `agents-governance` 落地工具链对齐）  
 > **日期**：2026-11-24  
 > **适用范围**：前端、后端、移动端、全栈、Monorepo、多仓库及企业级项目（覆盖存量改造与新建项目起盘）  
 > **目标 Agent**：Codex、Claude Code、OpenCode、Cursor、GitHub Copilot、Antigravity、WorkBuddy、ZCode 等具备代码检索能力的 Agent  
@@ -225,7 +225,7 @@ project/
 1. **6 阶段起盘顺序**：需求与 Non-Goals 澄清（`grilling`）→ 规范目录与轻量自包含治理落盘（`bash scripts/gov project init`）→ 成熟开源选型/ADR/首版 Spec & Todo 与独立方案复核 → **最小基建与二次封装先行**（UI 端先建 Primitive/Semantic Design Token 与核心组件二次封装；全端先建网络/日志/错误/存储三方库薄封装，并把目录地图写入 `docs/architecture/tech-stack.md`）→ **Walking Skeleton**（跑通 1 条最小端到端烟测链路 + 构建/单测/原生 Lint/治理门禁全绿）→ 放行业务功能开发。
 2. **三类低维护成本硬门禁**：
    - **代码与样式规范**：交给各端成熟**原生 Linter**（ESLint `no-restricted-imports` + Stylelint Token 规则、Java Checkstyle/ArchUnit、iOS SwiftLint `custom_rules`、Kotlin Detekt `ForbiddenImport`），报错文案直接指路到项目封装入口，不自研跨语言正则扫描器；
-   - **Spec / Todo 防遗忘、锚点防腐与提交归属**：用轻量 `check-spec-sync.py`（改业务源码要求同步 `docs/specs/` 或 `docs/contracts/`，支持可选 `moduleMappings` 模块级绑定、显式 `Spec-Exempt:` 与 `--audit-exempt` 热点审计）+ `check-doc-links.py`（校验文档相对链接与 `Code-Anchors`/`Test-Anchors` 可达性）+ `check-commit-attribution.sh` 接入本地 `commit-msg` 与 CI，跨所有 AI 工具生效；配合 [`ys-doc-gardening`](../../skills/local/ys-doc-gardening/SKILL.md) 定期巡检漂移与归档过期 Todo；
+   - **Spec / Todo 防遗忘、锚点防腐与提交归属**：用轻量 `check-spec-sync.py`（改业务源码要求同步 `docs/specs/` 或 `docs/contracts/`，支持可选 `moduleMappings` 模块级绑定、显式 `Spec-Exempt:` 与 `--audit-exempt` 热点审计）+ `check-doc-links.py`（校验文档相对链接与 `Code-Anchors`/`Test-Anchors` 可达性）+ `check-commit-attribution.sh` 接入本地 `commit-msg` 与 CI，跨所有 AI 工具生效；配合 [`ys-doc-check`](../../skills/local/ys-doc-check/SKILL.md) 定期巡检漂移与归档过期 Todo；
    - **第三方依赖与治理边界保护**：用平台原生 `.github/CODEOWNERS` 保护依赖清单、CI 与钩子路径，配合 PR 模板强制核对选型记录。
 
 ## 9. 上下文与知识生命周期

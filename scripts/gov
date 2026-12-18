@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# gov — agent-governance 统一 CLI 入口
+# gov — agents-governance 统一 CLI 入口
 #
 # 用法:
 #   bash scripts/gov <command> [args...]   (或 ./scripts/gov <command> [args...])
@@ -44,16 +44,16 @@ usage() {
   bash scripts/gov <command> [args...]
 
 命令:
-  install                                       一键分发全局规则并同步全部 Skills
+  install [--mode <personal|team|core>]         一键分发全局规则并同步对应分层 Skills
   claude [--project <dir>] [--cleanup]          Claude 官方最佳实践：复查历史授权，默认只读
   distribute [--check|--rollback|--list-targets]
                                                 分发、校验或回滚本机全局基线
-  skills <plan|sync|status|prune|rollback> [...]
-                                                管理全局 Skills 清单与事务回退
-  check [all|version|paths|attribution] [...]   运行治理校验（默认 all = version + paths）
+  skills <plan|sync|status|clean|rollback> [...]
+                                                管理全局 Skills 清单与事务回退（clean 兼容别名 prune）
+  check [all|version|paths|author] [...]        运行治理校验（默认 all = version + paths）
   project init [--target <dir>] [...]           初始化新项目自包含治理骨架
   project sync [--root <dir>] [--check] [...]   同步或校验下游项目 AI-GOVERNANCE.md 快照
-  project verify --target <dir> [...]          为现有项目安装或升级验证器
+  project verify --target <dir> [...]           为现有项目安装或升级验证器
   verify <submit|check-v1|status|logs|cancel|wait|list|doctor> [...]
                                                 可移植构建与验证调度（本机单槽 / 远端 CI）
   test                                          运行治理仓全部隔离测试套件
@@ -69,14 +69,14 @@ usage_check() {
   bash scripts/gov check version                # 校验规则变更与 VERSION 递增关系
   bash scripts/gov check paths [--installed] [--list]
                                                 # 校验规则与文档内路径引用可达性
-  bash scripts/gov check attribution [args...]  # 检查 Git commit 作者/消息归属（支持 --governance / --print-policy）
+  bash scripts/gov check author [args...]       # 检查 Git commit 作者与 AI 署名（兼容别名 attribution / attr）
 USAGE
 }
 
 usage_project() {
   cat <<'USAGE'
 用法:
-  bash scripts/gov project init --target <dir> [--project-name <name>] [--apps <a,b>] [--add-app <c>] [--dry-run]
+  bash scripts/gov project init --target <dir> [--project-name <name>] [--mode <personal|team>] [--apps <a,b>] [--add-app <c>] [--dry-run]
   bash scripts/gov project sync --root <workspace> [--repos <a,b>] [--check]
   bash scripts/gov project verify --target <dir> [--dry-run] [--replace-verifier]
 USAGE
@@ -96,17 +96,32 @@ case "$cmd" in
     exit 0
     ;;
   install)
-    if [[ "$#" -eq 1 && ( "$1" == "-h" || "$1" == "--help" ) ]]; then
-      printf '用法: bash scripts/gov install\n'
-      exit 0
-    fi
-    if [[ "$#" -ne 0 ]]; then
-      printf '用法: bash scripts/gov install\n' >&2
-      exit 2
-    fi
+    install_mode=""
+    while [[ "$#" -gt 0 ]]; do
+      case "$1" in
+        -h|--help)
+          printf '用法: bash scripts/gov install [--mode <personal|team|core>]\n'
+          exit 0
+          ;;
+        --mode)
+          [[ "$#" -ge 2 ]] || { printf '用法: bash scripts/gov install [--mode <personal|team|core>]\n' >&2; exit 2; }
+          case "$2" in
+            personal|team|core) install_mode="$2" ;;
+            *) printf '错误: 无效的 mode: %s（可选: personal / team / core）\n' "$2" >&2; exit 2 ;;
+          esac
+          shift 2
+          ;;
+        *)
+          printf '用法: bash scripts/gov install [--mode <personal|team|core>]\n' >&2
+          exit 2
+          ;;
+      esac
+    done
     resolve_python
     bash "$INTERNAL_DIR/distribute.sh"
-    "$PY_CMD" "$INTERNAL_DIR/skills.py" sync --adopt-all
+    sync_args=(sync --overwrite-all)
+    [[ -z "$install_mode" ]] || sync_args+=(--mode "$install_mode")
+    "$PY_CMD" "$INTERNAL_DIR/skills.py" "${sync_args[@]}"
     printf 'Claude 官方最佳实践建议复查历史宽泛授权。只读预览：bash scripts/gov claude\n'
     if [[ -t 0 && -t 1 ]] && read -r -p '现在检查用户配置并逐项询问是否移除？[y/N] ' answer; then
       case "$answer" in
@@ -163,7 +178,7 @@ case "$cmd" in
       paths)
         exec bash "$INTERNAL_DIR/check-rule-paths.sh" "$@"
         ;;
-      attribution|attr)
+      author|attribution|attr)
         exec bash "$SCRIPT_DIR/check-commit-attribution.sh" "$@"
         ;;
       *)

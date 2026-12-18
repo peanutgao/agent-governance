@@ -1,6 +1,6 @@
 # 多项目 AI Agent 上下文工程：详细实施方案
 
-> 版本：1.1（已与 `agent-governance` 工具链对齐）｜日期：2026-11-24｜状态：通用实施蓝图（存量项目按 P0–P5 增量接入；新建项目可直接经本仓 [`scripts/gov`](../../scripts/gov)（`project init`）与 [`ys-project-governance`](../../skills/local/ys-project-governance/SKILL.md) 的新建项目流程落地）
+> 版本：1.1（已与 `agents-governance` 工具链对齐）｜日期：2026-11-24｜状态：通用实施蓝图（存量项目按 P0–P5 增量接入；新建项目可直接经本仓 [`scripts/gov`](../../scripts/gov)（`project init`）与 [`ys-project-governance`](../../skills/local/ys-project-governance/SKILL.md) 的新建项目流程落地）
 > 范围：前端、后端、移动端、单仓库、Monorepo、多仓库  
 > 目标 Agent：Codex、Claude Code、OpenCode、Cursor、GitHub Copilot、Antigravity、WorkBuddy、ZCode  
 > 设计目标：共享可信知识、按需检索、最小侵入、确定性防偏移门禁与可追溯验证；**不预设项目语言、目录或工具链**。
@@ -302,7 +302,7 @@ If a link or claim conflicts with current code, record the discrepancy.
 | 局部 UI 文案或简单局部修复 | 通常不涉及长期知识 | 不自动更新 |
 | 单纯格式化 | 通常不涉及 | 不自动更新 |
 
-**定期巡检（Doc Gardening）：** 建议每 1–2 周或里程碑收尾按 [`ys-doc-gardening`](../../skills/local/ys-doc-gardening/SKILL.md) 执行轻量巡检：运行 `check-doc-links.py` 校验链接与锚点、运行 `check-spec-sync.py --audit-exempt` 排查高频豁免盲区、将已完结 Todo 移入 `docs/todos/archive/`，并把反复出现的偏移模式升级为原生 Linter 规则而非堆文字。
+**定期文档巡检（Doc Check）：** 建议每 1–2 周或里程碑收尾按 [`ys-doc-check`](../../skills/local/ys-doc-check/SKILL.md) 执行轻量巡检：运行 `check-doc-links.py` 校验链接与锚点、运行 `check-spec-sync.py --audit-exempt` 排查高频豁免盲区、将已完结 Todo 移入 `docs/todos/archive/`，并把反复出现的偏移模式升级为原生 Linter 规则而非堆文字。
 
 ---
 

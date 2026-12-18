@@ -4,6 +4,7 @@
 - **关联 Spec / 契约**：`docs/specs/...` 或 `docs/contracts/...`
 - **Spec 豁免（仅 L0 / L1-bug / internal-refactor）**：<!-- Spec-Exempt: L1-bug | reason=恢复既有 Spec 行为 -->
 - **关联 Todo**：`docs/todos/...`（如有）
+<!-- 若项目在 governance.config.json 显式开启 governance.commitCheck.prLabel.enabled，仅在右侧打内部统计 PR 标签（默认关闭），不在 commit 或正文中披露工具/模型信息。 -->
 
 ## 规范与复用自查
 

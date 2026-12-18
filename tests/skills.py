@@ -20,7 +20,7 @@ from skills_store import Store, copy_path, path_key, write_json
 TARGETS = (
     ".agents/skills", ".claude/skills", ".pi/agent/skills", ".config/opencode/skills",
     ".dsh/skills", ".commandcode/skills", ".omp/agent/skills", ".workbuddy-ai/skills",
-    ".gemini/config/skills",
+    ".zcode/skills", ".gemini/config/skills",
 )
 NAME = "distribution-probe"
 
@@ -62,9 +62,10 @@ class SkillsTest(unittest.TestCase):
         env = dict(os.environ)
         for key in (
             "CLAUDE_CONFIG_DIR", "PI_CODING_AGENT_DIR", "XDG_CONFIG_HOME",
-            "OPENCODE_CONFIG_DIR", "DSH_HOME", "WORKBUDDY_CONFIG_DIR",
+            "OPENCODE_CONFIG_DIR", "DSH_HOME", "WORKBUDDY_CONFIG_DIR", "ZCODE_HOME",
             "OMP_PROFILE", "PI_PROFILE", "PI_CONFIG_DIR",
-            "AGENT_GOVERNANCE_ALLOW_EXTERNAL_TARGETS", "AGENT_GOVERNANCE_SKILLS_BACKUP_KEEP",
+            "AGENTS_GOVERNANCE_ALLOW_EXTERNAL_TARGETS", "AGENTS_GOVERNANCE_SKILLS_BACKUP_KEEP",
+            "AGENTS_GOVERNANCE_MODE",
         ):
             env.pop(key, None)
         if env_extra:
@@ -97,8 +98,8 @@ class SkillsTest(unittest.TestCase):
         self.assertIn("grilling", names)
         self.assertIn("ai-change-flow", names)
         self.assertIn("ys-project-governance", names)
-        self.assertIn("ys-doc-gardening", names)
-        self.assertIn("ys-ui-copy-discipline", names)
+        self.assertIn("ys-doc-check", names)
+        self.assertIn("ys-ui-discipline", names)
         self.assertIn("ys-code-audit", names)
         self.assertNotIn("new-project-bootstrap", names)
         self.assertNotIn("project-governance", names)
@@ -187,7 +188,7 @@ class SkillsTest(unittest.TestCase):
     def test_path_changed_during_payload_staging_preserves_manual_edit(self):
         self.command("sync")
         target = self.target(".claude/skills")
-        store = Store(self.home / ".local/state/agent-governance/skills", self.home.resolve())
+        store = Store(self.home / ".local/state/agents-governance/skills", self.home.resolve())
         expected = path_key(target)
 
         def edit_during_copy(source, staging):
@@ -223,7 +224,7 @@ class SkillsTest(unittest.TestCase):
         # 完好项被清理，用户手改项保留，已删项从 state["managed"] 移除且无 None 残留。
         self.assertFalse(self.target(".agents/skills", extra).exists())
         self.assertTrue(modified.is_dir())
-        state = json.loads((self.home / ".local/state/agent-governance/skills/state.json").read_text())
+        state = json.loads((self.home / ".local/state/agents-governance/skills/state.json").read_text())
         self.assertNotIn(str(self.target(".agents/skills", extra)), state["managed"])
         self.assertNotIn(str(self.target(".dsh/skills", extra)), state["managed"])
         self.assertTrue(all(v is not None for v in state["managed"].values()))
@@ -252,7 +253,7 @@ class SkillsTest(unittest.TestCase):
         self.command("status", **moved)
         output = self.command("prune", **moved)
         self.command("status", **moved)
-        state = json.loads((self.home / ".local/state/agent-governance/skills/state.json").read_text())
+        state = json.loads((self.home / ".local/state/agents-governance/skills/state.json").read_text())
         for path in (old, old_bundle):
             self.assertIn(str(path), output)
             self.assertIn(str(path), state["managed"])
@@ -267,8 +268,8 @@ class SkillsTest(unittest.TestCase):
     def test_snapshot_retention_truncates_chain_cleanly(self):
         for step in range(1, 5):
             self.write_skill(self.source, f"Release {step}")
-            self.command("sync", env_extra={"AGENT_GOVERNANCE_SKILLS_BACKUP_KEEP": "2"})
-        state_root = self.home / ".local/state/agent-governance/skills"
+            self.command("sync", env_extra={"AGENTS_GOVERNANCE_SKILLS_BACKUP_KEEP": "2"})
+        state_root = self.home / ".local/state/agents-governance/skills"
         snaps = [p for p in state_root.iterdir() if p.is_dir() and len(p.name) == 32]
         self.assertEqual(len(snaps), 2)
         # 连续两次 rollback 正常回退，第三次因链尾已被安全截断返回明确错误而非 FileNotFoundError。
@@ -350,7 +351,7 @@ class SkillsTest(unittest.TestCase):
 
     def test_recover_interrupted_transaction(self):
         self.command("sync")
-        state_root = self.home / ".local/state/agent-governance/skills"
+        state_root = self.home / ".local/state/agents-governance/skills"
         store = Store(state_root, self.home.resolve())
         state = store.state()
         target = self.target(".claude/skills").resolve()
@@ -377,10 +378,12 @@ class SkillsTest(unittest.TestCase):
             "PI_CONFIG_DIR": ".custom-omp",
             "OMP_PROFILE": "work",
             "OPENCODE_CONFIG_DIR": str(self.home / ".my-opencode"),
+            "ZCODE_HOME": str(self.home / ".my-zcode"),
         }, clear=False):
             roots = dict(skills_mod.roots_for(self.home, isolated=False))
         self.assertEqual(roots["omp"], self.home / ".custom-omp/profiles/work/agent/skills")
         self.assertEqual(roots["opencode"], self.home / ".my-opencode/skills")
+        self.assertEqual(roots["zcode"], self.home / ".my-zcode/skills")
 
         with patch.dict(os.environ, {"PI_CONFIG_DIR": "../escape"}, clear=False):
             with self.assertRaisesRegex(ValueError, "路径跳转"):
@@ -489,7 +492,7 @@ class SkillsTest(unittest.TestCase):
         )
 
         self.command("sync", "--adopt-all")
-        state_root = self.home / ".local/state/agent-governance/skills"
+        state_root = self.home / ".local/state/agents-governance/skills"
         self.assertFalse((state_root / "pending.json").exists())
         self.assertIn("Release one", (conflict_dir / "SKILL.md").read_text())
 
@@ -588,7 +591,7 @@ class SkillsTest(unittest.TestCase):
 
         # 1) 本机其他工具目录已有精确匹配摘要的副本：sync 同步到全部其余目标时不得触发网络下载。
         shutil.copytree(seed, self.target(".agents/skills", skill_name))
-        state_root = self.home / ".local/state/agent-governance/skills"
+        state_root = self.home / ".local/state/agents-governance/skills"
         state_root.mkdir(parents=True, exist_ok=True)
         store = Store(state_root, self.home.resolve())
         state = store.state()
@@ -645,6 +648,56 @@ class SkillsTest(unittest.TestCase):
                     skills_mod.extract_release("owner/demo", commit, {"skills/demo"}, checkout, None)
             self.assertEqual(run_mock.call_count, 1)
             sleep_mock.assert_not_called()
+
+    def test_mode_tier_filtering_persistence_and_safe_clean(self):
+        for name, tier in (("core-probe", "core"), ("team-probe", "team"), ("personal-probe", "personal")):
+            self.write_skill(self.repo / "skills" / "local" / name, f"Skill {name}", name=name)
+        self.manifest.write_text(json.dumps({
+            "skills": {
+                "core-probe": {"type": "local", "tier": "core"},
+                "team-probe": {"type": "local", "tier": "team"},
+                "personal-probe": {"type": "local", "tier": "personal"},
+            }
+        }))
+
+        # core / team / personal 分层规划准确过滤。
+        core_plan = self.command("plan", "--mode", "core")
+        self.assertIn("core-probe", core_plan)
+        self.assertNotIn("team-probe", core_plan)
+        self.assertNotIn("personal-probe", core_plan)
+
+        team_plan = self.command("plan", "--mode", "team")
+        self.assertIn("core-probe", team_plan)
+        self.assertIn("team-probe", team_plan)
+        self.assertNotIn("personal-probe", team_plan)
+
+        # sync --mode team 持久化 mode 到 state.json，后续 status 无须重复传参。
+        self.command("sync", "--mode", "team", "--overwrite-all")
+        self.command("status")
+        self.assertTrue((self.home / ".agents/skills/core-probe").is_dir())
+        self.assertTrue((self.home / ".agents/skills/team-probe").is_dir())
+        self.assertFalse((self.home / ".agents/skills/personal-probe").exists())
+
+        # 切到 personal 后，默认 clean --mode team（以及兼容别名 prune）不得误删仍在清单内的 personal skill。
+        self.command("sync", "--mode", "personal")
+        self.assertTrue((self.home / ".agents/skills/personal-probe").is_dir())
+        clean_safe = self.command("clean", "--mode", "team")
+        self.assertIn("没有可清理", clean_safe)
+        self.assertTrue((self.home / ".agents/skills/personal-probe").is_dir())
+
+        # 显式 --extra 才会清理超出当前模式的受管副本，且支持 rollback 恢复。
+        self.command("clean", "--mode", "team", "--extra")
+        self.assertFalse((self.home / ".agents/skills/personal-probe").exists())
+        self.assertTrue((self.home / ".agents/skills/team-probe").is_dir())
+        self.command("rollback")
+        self.assertTrue((self.home / ".agents/skills/personal-probe").is_dir())
+
+        # 无效 tier 失败关闭。
+        self.manifest.write_text(json.dumps({
+            "skills": {"core-probe": {"type": "local", "tier": "invalid-tier"}}
+        }))
+        out = self.command("plan", code=1)
+        self.assertIn("无效的 Skill 分层", out)
 
 
 if __name__ == "__main__":

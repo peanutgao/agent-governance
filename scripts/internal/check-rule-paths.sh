@@ -31,8 +31,8 @@ REPO_RULE_FILES=(
   skills/local/ys-project-governance/references/project-layouts.md
   skills/local/ys-project-governance/references/legacy-project-cleanup.md
   skills/local/ys-project-governance/references/cross-repo-handoff.md
-  skills/local/ys-doc-gardening/SKILL.md
-  skills/local/ys-ui-copy-discipline/SKILL.md
+  skills/local/ys-doc-check/SKILL.md
+  skills/local/ys-ui-discipline/SKILL.md
   skills/local/ys-code-audit/SKILL.md
 )
 
@@ -45,8 +45,8 @@ INSTALLED_RULE_FILES=(
   skills/README.md
   skills/local/ai-change-flow/SKILL.md
   skills/local/ys-project-governance/SKILL.md
-  skills/local/ys-doc-gardening/SKILL.md
-  skills/local/ys-ui-copy-discipline/SKILL.md
+  skills/local/ys-doc-check/SKILL.md
+  skills/local/ys-ui-discipline/SKILL.md
   skills/local/ys-code-audit/SKILL.md
 )
 
@@ -56,8 +56,8 @@ EXEMPT_INSTALLED_PATHS=(
   "~/.codex/.gov-backup/"
   "~/.codex/ai-change-implementation-prompt.md"
   "~/.codex/skills"
-  "~/.local/state/agent-governance/skills"
-  "~/.local/state/agent-governance/verify"
+  "~/.local/state/agents-governance/skills"
+  "~/.local/state/agents-governance/verify"
   "~/.agents/skills"
   "~/.claude/skills"
   "~/.pi/agent/skills"
@@ -66,6 +66,7 @@ EXEMPT_INSTALLED_PATHS=(
   "~/.commandcode/skills"
   "~/.omp/agent/skills"
   "~/.workbuddy-ai/skills"
+  "~/.zcode/skills"
   "~/.gemini/config/skills"
   "~/.gemini/GEMINI.md"
   "~/.gemini/antigravity-cli/skills"

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# distribute.sh — agent-governance 个人全局基线分发脚本
+# distribute.sh — agents-governance 个人全局基线分发脚本
 #
 # 用法:
 #   bash scripts/gov distribute                     # 分发
@@ -36,11 +36,11 @@ TMP_BASE="${TMP_BASE%/}"
 PREFIX="$DEVICE_HOME/.codex"
 CANONICAL_AGENTS="$PREFIX/AGENTS.md"
 BACKUP_ROOT="$PREFIX/.gov-backup"
-WORKBUDDY_RULE_NAME="agent-governance.md"
+WORKBUDDY_RULE_NAME="agents-governance.md"
 
 # 允许 HOME 之外的受管目录：默认关闭，防止测试或误设环境变量写到真实用户目录。
-ALLOW_EXTERNAL_TARGETS="${AGENT_GOVERNANCE_ALLOW_EXTERNAL_TARGETS:-0}"
-BACKUP_KEEP="${AGENT_GOVERNANCE_BACKUP_KEEP:-10}"
+ALLOW_EXTERNAL_TARGETS="${AGENTS_GOVERNANCE_ALLOW_EXTERNAL_TARGETS:-0}"
+BACKUP_KEEP="${AGENTS_GOVERNANCE_BACKUP_KEEP:-10}"
 
 safe_path_syntax() {
   case "$1/" in
@@ -71,7 +71,7 @@ resolve_target_dir() {
       return 0
     fi
     printf '    ⚠️ 忽略 %s 指定的 HOME 之外目录: %s\n' "$label" "$from_env" >&2
-    printf '       （确需安装到外部目录时设 AGENT_GOVERNANCE_ALLOW_EXTERNAL_TARGETS=1）\n' >&2
+    printf '       （确需安装到外部目录时设 AGENTS_GOVERNANCE_ALLOW_EXTERNAL_TARGETS=1）\n' >&2
   fi
   printf '%s\n' "$fallback"
 }
@@ -93,15 +93,16 @@ GEMINI_DIR="$DEVICE_HOME/.gemini"
 DSH_DIR="$(resolve_target_dir "${DSH_HOME:-}" "$DEVICE_HOME/.dsh" "DSH_HOME")"
 WORKBUDDY_DIR="$(resolve_target_dir "${WORKBUDDY_CONFIG_DIR:-}" "$DEVICE_HOME/.workbuddy-ai" "WORKBUDDY_CONFIG_DIR")"
 WORKBUDDY_RULE_PATH="$WORKBUDDY_DIR/rules/$WORKBUDDY_RULE_NAME"
+ZCODE_DIR="$(resolve_target_dir "${ZCODE_HOME:-}" "$DEVICE_HOME/.zcode" "ZCODE_HOME")"
 
 # 可选：虚拟机（如 OrbStack）只共享宿主机某个工作目录时，VM 内的 AI 工具读不到宿主机
 # ~/.claude 等用户级入口，该目录根的 CLAUDE.md 是它们经挂载能看到的祖先约束入口。
 # 默认关闭：宿主机上 Claude Code 会同时加载 ~/.claude/CLAUDE.md 和这份祖先副本，同一份
-# 规则重复注入。需要时设 AGENT_GOVERNANCE_SHARED_WORK_DIR 为共享目录（须在 HOME 之下）。
+# 规则重复注入。需要时设 AGENTS_GOVERNANCE_SHARED_WORK_DIR 为共享目录（须在 HOME 之下）。
 # 用普通文件副本而非软链：不依赖 VM 侧是否也共享 home。
 SHARED_WORK_CLAUDE=
-if [[ -n "${AGENT_GOVERNANCE_SHARED_WORK_DIR:-}" ]]; then
-  SHARED_WORK_CLAUDE="$(resolve_target_dir "$AGENT_GOVERNANCE_SHARED_WORK_DIR" "" "AGENT_GOVERNANCE_SHARED_WORK_DIR")"
+if [[ -n "${AGENTS_GOVERNANCE_SHARED_WORK_DIR:-}" ]]; then
+  SHARED_WORK_CLAUDE="$(resolve_target_dir "$AGENTS_GOVERNANCE_SHARED_WORK_DIR" "" "AGENTS_GOVERNANCE_SHARED_WORK_DIR")"
   [[ -z "$SHARED_WORK_CLAUDE" ]] || SHARED_WORK_CLAUDE="$SHARED_WORK_CLAUDE/CLAUDE.md"
 fi
 # 反过来在 VM 内运行时，真正生效的是挂载点上本仓父目录的 CLAUDE.md（由宿主机分发写入，
@@ -131,6 +132,7 @@ LINK_TARGETS=(
   "$ZED_DIR/AGENTS.md|Zed"
   "$AMP_DIR/AGENTS.md|Amp"
   "$GEMINI_DIR/AGENTS.md|Antigravity"
+  "$ZCODE_DIR/AGENTS.md|ZCode"
 )
 
 if [[ "$native_windows" == 1 ]]; then
@@ -333,7 +335,7 @@ check_installed() {
     [[ "$(head -n 1 "$MOUNTED_WORK_CLAUDE")" == "$(head -n 1 "$REPO_DIR/global/AGENTS.md")" ]]; then
     if [[ "$MOUNTED_WORK_CLAUDE" == "$DEVICE_HOME"/* ]]; then
       # 在本机 HOME 下却未启用共享入口：旧版分发留下的副本，会与 ~/.claude/CLAUDE.md 重复加载。
-      printf '多余  %s（未纳入本次分发。先核对是否有手写内容，不需共享时备份移走，需共享时配置 AGENT_GOVERNANCE_SHARED_WORK_DIR）\n' "$MOUNTED_WORK_CLAUDE" >&2
+      printf '多余  %s（未纳入本次分发。先核对是否有手写内容，不需共享时备份移走，需共享时配置 AGENTS_GOVERNANCE_SHARED_WORK_DIR）\n' "$MOUNTED_WORK_CLAUDE" >&2
       drifts=$((drifts + 1))
     elif cmp -s "$REPO_DIR/global/AGENTS.md" "$MOUNTED_WORK_CLAUDE"; then
       printf '一致  %s（挂载的工作区入口）\n' "$MOUNTED_WORK_CLAUDE"
@@ -353,7 +355,7 @@ check_installed() {
     done
   fi
 
-  check_tmp="$(mktemp "$TMP_BASE/agent-governance-check.XXXXXX")"
+  check_tmp="$(mktemp "$TMP_BASE/agents-governance-check.XXXXXX")"
   workbuddy_rule_content >"$check_tmp"
   if [[ ! -f "$WORKBUDDY_RULE_PATH" ]]; then
     printf '缺失  %s\n' "$WORKBUDDY_RULE_PATH" >&2
@@ -535,7 +537,7 @@ run_local_checks() {
   if (( total > 0 )); then
     # 隔离宿主机全局/系统 Git 配置并关闭 stdin，防止 commit.gpgsign、全局 hooksPath
     # 或交互式签名提示在测试临时仓里静默阻塞或误伤本地检查；同时为当前仓库放行 safe.directory。
-    check_git_config="$(mktemp "$TMP_BASE/agent-governance-gitconfig.XXXXXX")"
+    check_git_config="$(mktemp "$TMP_BASE/agents-governance-gitconfig.XXXXXX")"
     git_config_env="$check_git_config"
     if [[ "$native_windows" == 1 ]]; then
       git_config_env="$(cygpath -w "$check_git_config")"
@@ -621,6 +623,26 @@ check_remote_freshness() {
     return 0
   fi
 
+  local pinned_tag="${AGENTS_GOVERNANCE_PINNED_TAG:-}"
+  if [[ -n "$pinned_tag" ]]; then
+    if [[ "$pinned_tag" == -* || "$pinned_tag" == *..* || "$pinned_tag" == *[[:space:]]* ]]; then
+      printf '错误: 非法的锁定版本标签: %s\n' "$pinned_tag" >&2
+      return 1
+    fi
+    if ! git -C "$REPO_DIR" fetch --quiet origin "refs/tags/${pinned_tag}:refs/tags/${pinned_tag}" 2>/dev/null; then
+      printf '错误: 无法从 origin 获取锁定版本标签 %s。\n' "$pinned_tag" >&2
+      return 1
+    fi
+    local head_sha tag_sha
+    head_sha="$(git -C "$REPO_DIR" rev-parse HEAD)"
+    tag_sha="$(git -C "$REPO_DIR" rev-parse "refs/tags/${pinned_tag}^{commit}")"
+    if [[ "$head_sha" != "$tag_sha" ]]; then
+      printf '错误: 当前 HEAD (%s) 与锁定标签 %s (%s) 不一致。\n' "$head_sha" "$pinned_tag" "$tag_sha" >&2
+      return 1
+    fi
+    return 0
+  fi
+
   if ! git -C "$REPO_DIR" fetch --quiet origin 2>/dev/null; then
     printf '错误: 无法 fetch origin。为避免把本地旧规则装成「已是最新」，本次分发中止。\n' >&2
     printf '      （确认网络与权限后重试；确实要分发本机内容请显式说明。）\n' >&2
@@ -678,7 +700,7 @@ create_snapshot() {
 
 prune_old_backups() {
   if [[ ! "$BACKUP_KEEP" =~ ^[1-9][0-9]*$ ]]; then
-    printf '错误: AGENT_GOVERNANCE_BACKUP_KEEP 必须是正整数: %s\n' "$BACKUP_KEEP" >&2
+    printf '错误: AGENTS_GOVERNANCE_BACKUP_KEEP 必须是正整数: %s\n' "$BACKUP_KEEP" >&2
     return 1
   fi
   local -a snapshots=()
@@ -749,11 +771,11 @@ main() {
     [[ -f "$REPO_DIR/${entry%%|*}" ]] || { printf '错误: 缺少 %s\n' "${entry%%|*}" >&2; return 1; }
   done
   if [[ ! "$BACKUP_KEEP" =~ ^[1-9][0-9]*$ ]]; then
-    printf '错误: AGENT_GOVERNANCE_BACKUP_KEEP 必须是正整数: %s\n' "$BACKUP_KEEP" >&2
+    printf '错误: AGENTS_GOVERNANCE_BACKUP_KEEP 必须是正整数: %s\n' "$BACKUP_KEEP" >&2
     return 1
   fi
 
-  printf '==> agent-governance 个人全局基线分发\n'
+  printf '==> agents-governance 个人全局基线分发\n'
 
   preflight
   local release_commit
@@ -765,7 +787,7 @@ main() {
     printf '错误: 治理仓提交在验证期间发生变化，请重新运行。\n' >&2
     return 1
   fi
-  release_root="$(mktemp -d "$TMP_BASE/agent-governance-release.XXXXXX")"
+  release_root="$(mktemp -d "$TMP_BASE/agents-governance-release.XXXXXX")"
   git -C "$REPO_DIR" archive "$release_commit" VERSION global scripts/check-commit-attribution.sh scripts/internal/verify.py |
     tar -xf - -C "$release_root"
   GLOBAL_DIR="$release_root/global"
@@ -791,7 +813,7 @@ main() {
   fi
 
   # 提前生成 WorkBuddy 规则，避免发布超过工具的长度限制的内容。
-  workbuddy_tmp="$(mktemp "$TMP_BASE/agent-governance-workbuddy.XXXXXX")"
+  workbuddy_tmp="$(mktemp "$TMP_BASE/agents-governance-workbuddy.XXXXXX")"
   workbuddy_rule_content >"$workbuddy_tmp"
   local workbuddy_chars
   workbuddy_chars="$(count_utf8_chars "$workbuddy_tmp")"

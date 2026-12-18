@@ -16,11 +16,11 @@ DEFAULT_BACKUP_KEEP = 10
 
 
 def backup_keep_limit():
-    raw = os.environ.get("AGENT_GOVERNANCE_SKILLS_BACKUP_KEEP")
+    raw = os.environ.get("AGENTS_GOVERNANCE_SKILLS_BACKUP_KEEP")
     if raw is None or raw == "":
         return DEFAULT_BACKUP_KEEP
     if not re.fullmatch(r"[1-9][0-9]*", raw):
-        raise ValueError(f"AGENT_GOVERNANCE_SKILLS_BACKUP_KEEP 必须是正整数: {raw}")
+        raise ValueError(f"AGENTS_GOVERNANCE_SKILLS_BACKUP_KEEP 必须是正整数: {raw}")
     return int(raw)
 
 
@@ -165,6 +165,12 @@ class Store:
             return read_json(self.state_path)
         return {"managed": {}, "latest": None, "applied": None}
 
+    def save_mode(self, state, mode):
+        updated = dict(state)
+        updated["mode"] = mode
+        updated.pop("profile", None)
+        write_json(self.state_path, updated)
+
     def destination(self, path):
         path = Path(path)
         if not path.is_absolute() or ".." in path.parts:
@@ -289,7 +295,7 @@ class Store:
                 if child.name not in kept_names:
                     remove_tree(child)
 
-    def apply(self, changes, state, rollback_to=None):
+    def apply(self, changes, state, rollback_to=None, mode=None):
         if rollback_to is None:
             backup_keep_limit()
         transaction = uuid4().hex
@@ -325,6 +331,9 @@ class Store:
                     else:
                         managed[entry["path"]] = entry["after"]
                 next_state = {"managed": managed, "latest": transaction}
+                effective_mode = mode if mode is not None else state.get("mode", state.get("profile"))
+                if effective_mode is not None:
+                    next_state["mode"] = effective_mode
             else:
                 next_state = dict(rollback_to)
             write_json(self.state_path, {**next_state, "applied": transaction})

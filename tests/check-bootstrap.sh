@@ -79,11 +79,39 @@ for text, name, launch in (
     if digest not in text[start:text.index(launch)]:
         raise SystemExit(f"{name}: missing or stale launcher checksum before {launch}")
 
-for workflow in (".github/workflows/commit-policy.yml", "templates/project/kit/.github/workflows/ai-governance.yml"):
+for workflow in (
+    ".github/workflows/commit-policy.yml",
+    ".github/workflows/reusable-governance-gate.yml",
+    "templates/project/kit/.github/workflows/ai-governance.yml",
+):
     content = (root / workflow).read_text(encoding="utf-8")
     for ref in re.findall(r"^\s*#?\s*(?:-\s*)?uses:\s*(\S+)", content, re.M):
         if not ref.startswith("./") and not re.fullmatch(r"[^@]+@[a-f0-9]{40}", ref.strip("\"'")):
             raise SystemExit(f"{workflow}: expected action pinned to a commit, found {ref}")
+
+# 校验 JSON / TOML 模板语法，防止护栏与组织模板静默损坏。
+import json
+for rel in (
+    "templates/project/kit/governance.config.json",
+    "templates/project/kit/governance.verify.json",
+    "templates/project/kit/.claude/settings.json",
+    "templates/org/claude/managed-settings.json",
+):
+    obj = json.loads((root / rel).read_text(encoding="utf-8"))
+    if not isinstance(obj, dict):
+        raise SystemExit(f"{rel}: expected JSON object")
+
+toml_path = root / "templates/org/codex/requirements.toml"
+toml_text = toml_path.read_text(encoding="utf-8")
+try:
+    import tomllib  # Python >= 3.11
+    parsed = tomllib.loads(toml_text)
+    if not isinstance(parsed, dict) or "allowed_approval_policies" not in parsed or "allowed_sandbox_modes" not in parsed:
+        raise SystemExit("requirements.toml missing required keys")
+except ModuleNotFoundError:
+    for key in ("allowed_approval_policies", "allowed_sandbox_modes"):
+        if f"{key} =" not in toml_text:
+            raise SystemExit(f"requirements.toml missing {key}")
 PY
 then
   pass launcher-checksums-and-action-pins
@@ -101,11 +129,14 @@ set -e
 [[ "$install_bad_code" -eq 2 ]] && pass install-rejects-extra-args || fail install-rejects-extra-args
 [[ "$bootstrap_bad_code" -eq 1 ]] && pass bootstrap-rejects-extra-args || fail bootstrap-rejects-extra-args
 
-# 5. 规则正文字节预算与关键文档卫生不变量（防陈旧引用回流与隐私入仓）。
+# 5. 规则正文字节预算与关键文档卫生不变量（防陈旧引用回流、常驻体积膨胀与隐私入仓）。
 agents_bytes="$(wc -c <"$ROOT_DIR/global/AGENTS.md" | tr -d '[:space:]')"
 tpl_bytes="$(wc -c <"$ROOT_DIR/templates/project/AI-GOVERNANCE.md" | tr -d '[:space:]')"
-(( agents_bytes <= 24000 )) && pass global-agents-within-24000-bytes || fail "global-agents-within-24000-bytes ($agents_bytes)"
-(( tpl_bytes <= 23500 )) && pass template-within-23500-bytes || fail "template-within-23500-bytes ($tpl_bytes)"
+kit_agents_bytes="$(wc -c <"$ROOT_DIR/templates/project/kit/AGENTS.md" | tr -d '[:space:]')"
+session_bytes=$((agents_bytes + tpl_bytes + kit_agents_bytes))
+(( agents_bytes <= 7500 )) && pass global-agents-within-7500-bytes || fail "global-agents-within-7500-bytes ($agents_bytes)"
+(( tpl_bytes <= 12000 )) && pass template-within-12000-bytes || fail "template-within-12000-bytes ($tpl_bytes)"
+(( session_bytes <= 22000 )) && pass session-context-within-22000-bytes || fail "session-context-within-22000-bytes ($session_bytes)"
 
 # 下游项目与 kit 按编号引用这些模板章节，重排时编号须保持稳定。
 anchors_ok=1

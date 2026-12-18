@@ -25,15 +25,18 @@ set -euo pipefail
 usage() {
   cat >&2 <<'USAGE'
 用法:
-  check-commit-attribution.sh --message <commit-message-file> [--governance]
-  check-commit-attribution.sh --commit <commit-sha> [--governance]
-  check-commit-attribution.sh --range <git-revision-range> [--governance]
-  check-commit-attribution.sh --audit-history
-  check-commit-attribution.sh --print-policy [--governance]
+  check-commit-attribution.sh --message <commit-message-file> [选项]
+  check-commit-attribution.sh --commit <commit-sha> [选项]
+  check-commit-attribution.sh --range <git-revision-range> [选项]
+  check-commit-attribution.sh --audit-history [选项]
+  check-commit-attribution.sh --print-policy [选项]
 
 选项:
-  --governance    跳过 message 披露短语检查（仍查 co-author trailer 与身份）
-  --print-policy  打印当前生效的拦截清单
+  --governance              跳过 message 披露短语检查（仍查 co-author trailer 与身份）
+  --config <path>           从 governance.config.json 读取允许的自动化 bot 邮箱白名单
+  --config-ref <git-ref>    从指定 Git 提交的 governance.config.json 读取白名单（防同 PR 放宽）
+  --allow-identity <email>  追加允许的自动化 bot 精确邮箱（可重复）
+  --print-policy            打印当前生效的拦截清单
 
 退出码: 0 通过 / 1 发现违规 / 2 用法或环境错误
 USAGE
@@ -46,10 +49,10 @@ GIT_SCISSORS_REGEX='^#[[:space:]]*-+[[:space:]]*>8[[:space:]]*-+[[:space:]]*$'
 # 大小写不敏感。不含 agent ——「Agent Smith」这类人类姓名会被误伤。
 # 不含裸 ai ——「Ai Wei」这类真实姓名会被误伤；裸 AI 由下面的全大写规则兜住。
 # 不含短歧义词（如 amp/omp），只收录明确无歧义的 AI/自动化标识。
-# 同名真人常见的产品名（Claude / Devin / Cline / Junie / Trae）和普通英文词（Augment）
-# 不作裸词：只在后接 ai / code / agent / bot 时命中（Claude Code、devin-ai-integration）；
-# 这些产品的官方提交身份另有 vendor 域名或 [bot] 后缀兜住。
-KNOWN_AI_IDENTITY_REGEX='(^|[^[:alnum:]])(人工智能|llm|large[[:space:]_.-]+language[[:space:]_.-]+model|chatgpt|gpt|openai|anthropic|claudecode|codex|copilot|cursor|codeium|gemini|deepseek|qwen|mistral|minimax|aider|windsurf|replit|superpowers|commandcode\.ai|commandcodebot|workbuddy|codebuddy|antigravity|opencode|roocode|(claude|devin|cline|junie|trae|augment)[[:space:]_.-]*(ai|code|agent|bot)|assistant|bot|[[:alnum:]]+[._-]bot|bot[._-][[:alnum:]]+|[[:alnum:]]+\[bot\])([^[:alnum:]]|$)'
+# 同名真人常见的产品名（Claude / Devin / Cline / Junie / Trae / Cursor / Gemini）和普通英文词（Augment）
+# 不作裸词：只在后接 ai / code / agent / bot 时命中（Claude Code、Cursor AI、Gemini Code Assist）；
+# 这些产品的官方提交身份另有 vendor 域名、专属账号名或 [bot] 后缀兜住。
+KNOWN_AI_IDENTITY_REGEX='(^|[^[:alnum:]])(人工智能|llm|large[[:space:]_.-]+language[[:space:]_.-]+model|chatgpt|gpt|openai|anthropic|claudecode|codex|copilot|codeium|deepseek|qwen|mistral|minimax|aider|windsurf|replit|superpowers|commandcode\.ai|commandcodebot|cursoragent|cursor\.(sh|com)|gemini\.google\.com|gemini-code-assist|workbuddy|codebuddy|antigravity|opencode|roocode|(claude|devin|cline|junie|trae|augment|cursor|gemini)[[:space:]_.-]*(ai|code|agent|bot)|assistant|bot|[[:alnum:]]+[._-]bot|bot[._-][[:alnum:]]+|[[:alnum:]]+\[bot\])([^[:alnum:]]|$)'
 
 # 身份层的补充：只匹配全大写 AI，避免把「Ai Wei」这类真实姓名拦下。
 UPPERCASE_AI_IDENTITY_REGEX='(^|[^[:alnum:]])AI([^[:alnum:]]|$)'
@@ -64,12 +67,145 @@ MESSAGE_DISCLOSURE_REGEX="$MESSAGE_AI_ACTION_REGEX|$MESSAGE_GENERATED_BY_REGEX|$
 
 governance_mode=0
 violations=0
+config_file=""
+config_ref=""
+allowed_emails=()
 
 # 用 bash 内建匹配，不调用 grep：
 #   1. 不依赖 PATH 上的 grep —— hook 在每个 commit 上跑，PATH 被换成代理/包装脚本时
 #      既慢（实测 110ms/次 vs 3ms）又可能漏匹配，静默放过违规是最坏结果；
 #   2. 少一次进程派生，测试套件与分发门禁都快一个量级。
 shopt -s nocasematch
+
+resolve_python() {
+  local cand
+  case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*)
+      for cand in python python3; do
+        if command -v "$cand" >/dev/null 2>&1 && "$cand" -c 'import sys; sys.exit(sys.version_info < (3, 9))' >/dev/null 2>&1; then
+          printf '%s' "$cand"
+          return 0
+        fi
+      done
+      ;;
+    *)
+      for cand in python3 python; do
+        if command -v "$cand" >/dev/null 2>&1 && "$cand" -c 'import sys; sys.exit(sys.version_info < (3, 9))' >/dev/null 2>&1; then
+          printf '%s' "$cand"
+          return 0
+        fi
+      done
+      ;;
+  esac
+  return 1
+}
+
+add_allowed_email() {
+  local raw="${1%$'\r'}"
+  if [[ -z "$raw" || "$raw" == *[[:space:]]* || "$raw" != *@* ]]; then
+    printf 'Commit attribution check failed: invalid allowed identity email: %s\n' "$raw" >&2
+    return 2
+  fi
+  allowed_emails+=("$raw")
+}
+
+parse_allowed_identities_json() {
+  local json_text="$1"
+  local py_cmd
+  if ! py_cmd="$(resolve_python)"; then
+    printf 'Commit attribution check failed: python >= 3.9 is required to parse governance config.\n' >&2
+    return 2
+  fi
+  local extracted
+  if ! extracted="$(printf '%s' "$json_text" | "$py_cmd" -B -c '
+import json, sys
+try:
+    cfg = json.load(sys.stdin)
+except Exception as exc:
+    sys.stderr.write(f"invalid governance config JSON: {exc}\n")
+    sys.exit(2)
+if not isinstance(cfg, dict):
+    sys.stderr.write("governance config root must be a JSON object\n")
+    sys.exit(2)
+gov = cfg.get("governance")
+if gov is None:
+    sys.exit(0)
+if not isinstance(gov, dict):
+    sys.stderr.write("governance must be a JSON object\n")
+    sys.exit(2)
+commit_check = gov.get("commitCheck")
+if commit_check is None:
+    sys.exit(0)
+if not isinstance(commit_check, dict):
+    sys.stderr.write("governance.commitCheck must be a JSON object\n")
+    sys.exit(2)
+items = commit_check.get("allowedBots", [])
+if not isinstance(items, list) or not all(isinstance(x, str) and x.strip() and x == x.strip() and "@" in x for x in items):
+    sys.stderr.write("governance.commitCheck.allowedBots must be an array of emails\n")
+    sys.exit(2)
+for email in items:
+    print(email)
+')"; then
+    return 2
+  fi
+  local line
+  while IFS= read -r line; do
+    [[ -n "$line" ]] || continue
+    add_allowed_email "$line" || return 2
+  done <<<"$extracted"
+}
+
+load_config_allowlist() {
+  local content
+  if [[ -n "$config_file" && -n "$config_ref" ]]; then
+    printf 'Commit attribution check failed: --config and --config-ref cannot be used together.\n' >&2
+    return 2
+  fi
+  if [[ -n "$config_file" ]]; then
+    if [[ ! -f "$config_file" ]]; then
+      printf 'Commit attribution check failed: config file does not exist: %s\n' "$config_file" >&2
+      return 2
+    fi
+    content="$(cat "$config_file")"
+    parse_allowed_identities_json "$content" || return 2
+  elif [[ -n "$config_ref" ]]; then
+    if ! content="$(git show "${config_ref}:governance.config.json" 2>/dev/null)"; then
+      printf 'Commit attribution check failed: unable to read governance.config.json from ref: %s\n' "$config_ref" >&2
+      return 2
+    fi
+    parse_allowed_identities_json "$content" || return 2
+  fi
+}
+
+is_allowed_email() {
+  local email="$1"
+  [[ -n "$email" ]] || return 1
+  if (( ${#allowed_emails[@]} == 0 )); then
+    return 1
+  fi
+  local allowed
+  for allowed in "${allowed_emails[@]}"; do
+    # nocasematch is active, so == matches emails case-insensitively.
+    if [[ "$email" == "$allowed" ]]; then
+      return 0
+    fi
+  done
+  return 1
+}
+
+extract_email_from_ident() {
+  local ident="$1"
+  # git var GIT_AUTHOR_IDENT outputs: "Name <email> timestamp tz"
+  if [[ "$ident" =~ \<([^<>[:space:]]+)\>[[:space:]]*[0-9]+[[:space:]]+[+-][0-9]{4}$ ]]; then
+    printf '%s' "${BASH_REMATCH[1]}"
+    return 0
+  fi
+  if [[ "$ident" =~ \<([^<>[:space:]]+)\>$ ]]; then
+    printf '%s' "${BASH_REMATCH[1]}"
+    return 0
+  fi
+  printf ''
+}
 
 report_violation() {
   local location="$1"
@@ -137,6 +273,10 @@ check_message_file() {
 check_identity() {
   local location="$1"
   local identity="$2"
+  local email="${3:-}"
+  if is_allowed_email "$email"; then
+    return 0
+  fi
   if [[ "$identity" =~ $KNOWN_AI_IDENTITY_REGEX ]]; then
     report_violation "$location" "known AI/Bot identity"
     return 0
@@ -152,6 +292,8 @@ check_identity() {
 check_current_identity() {
   local author_identity
   local committer_identity
+  local author_email
+  local committer_email
 
   if ! author_identity="$(git var GIT_AUTHOR_IDENT 2>/dev/null)"; then
     printf 'Commit attribution check failed: unable to read Git author identity.\n' >&2
@@ -162,8 +304,10 @@ check_current_identity() {
     return 2
   fi
 
-  check_identity "current author" "$author_identity"
-  check_identity "current committer" "$committer_identity"
+  author_email="$(extract_email_from_ident "$author_identity")"
+  committer_email="$(extract_email_from_ident "$committer_identity")"
+  check_identity "current author" "$author_identity" "$author_email"
+  check_identity "current committer" "$committer_identity" "$committer_email"
 }
 
 check_commit() {
@@ -171,14 +315,18 @@ check_commit() {
   local message
   local author_identity
   local committer_identity
+  local author_email
+  local committer_email
 
   message="$(git show -s --format='%B' "$commit")"
   author_identity="$(git show -s --format='%an <%ae>' "$commit")"
+  author_email="$(git show -s --format='%ae' "$commit")"
   committer_identity="$(git show -s --format='%cn <%ce>' "$commit")"
+  committer_email="$(git show -s --format='%ce' "$commit")"
 
   check_message_text "$commit" "$message"
-  check_identity "$commit author" "$author_identity"
-  check_identity "$commit committer" "$committer_identity"
+  check_identity "$commit author" "$author_identity" "$author_email"
+  check_identity "$commit committer" "$committer_identity" "$committer_email"
 }
 
 check_revision_range() {
@@ -232,24 +380,49 @@ print_policy() {
   printf '\n[4] message 披露短语 B（动作 + by + 身份）:\n%s\n' "$MESSAGE_GENERATED_BY_REGEX"
   printf '\n[5] message 披露短语 C（动作 + with/using + 工具）:\n%s\n' "$MESSAGE_GENERATED_WITH_REGEX"
   printf '\n[6] message 披露短语 D（中文披露）:\n%s\n' "$MESSAGE_ZH_REGEX"
+  if (( ${#allowed_emails[@]} > 0 )); then
+    printf '\n[白名单] 允许的自动化 bot 精确邮箱:\n'
+    local email
+    for email in "${allowed_emails[@]}"; do
+      printf '  - %s\n' "$email"
+    done
+  fi
   printf '\n说明: 层 3-6 只匹配披露短语，不匹配裸词 ai / agent / assistant / bot。\n'
   printf '      「修复 AI 模块的空指针」「增加 ai 摘要」属于产品功能描述，不拦截。\n'
 }
 
 main() {
-  local arg
   local args=()
 
-  for arg in "$@"; do
-    case "$arg" in
+  while [[ "$#" -gt 0 ]]; do
+    case "$1" in
       --governance)
         governance_mode=1
+        shift
+        ;;
+      --config)
+        [[ "$#" -ge 2 ]] || { usage; return 2; }
+        config_file="$2"
+        shift 2
+        ;;
+      --config-ref)
+        [[ "$#" -ge 2 ]] || { usage; return 2; }
+        config_ref="$2"
+        shift 2
+        ;;
+      --allow-identity)
+        [[ "$#" -ge 2 ]] || { usage; return 2; }
+        add_allowed_email "$2" || return 2
+        shift 2
         ;;
       *)
-        args+=("$arg")
+        args+=("$1")
+        shift
         ;;
     esac
   done
+
+  load_config_allowlist || return 2
 
   if (( ${#args[@]} > 0 )); then
     set -- "${args[@]}"

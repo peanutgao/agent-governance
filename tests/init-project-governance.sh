@@ -13,12 +13,12 @@ export PYTHONDONTWRITEBYTECODE=1
 
 TMP_BASE="${TMPDIR:-/tmp}"
 TMP_BASE="${TMP_BASE%/}"
-TEST_ROOT="$(mktemp -d "$TMP_BASE/agent-governance-kit-test.XXXXXX")"
+TEST_ROOT="$(mktemp -d "$TMP_BASE/agents-governance-kit-test.XXXXXX")"
 VERIFY_STATE_DIR="$TEST_ROOT/verify-state"
 case "$(uname -s)" in
   MINGW*|MSYS*|CYGWIN*) VERIFY_STATE_DIR="$(cygpath -w "$VERIFY_STATE_DIR")" ;;
 esac
-export AGENT_GOVERNANCE_VERIFY_STATE_DIR="$VERIFY_STATE_DIR"
+export AGENTS_GOVERNANCE_VERIFY_STATE_DIR="$VERIFY_STATE_DIR"
 cleanup() { rm -rf "$TEST_ROOT"; }
 trap cleanup EXIT
 
@@ -70,8 +70,9 @@ if bash "$GOV_SCRIPT" project init --target "$APP_DIR" --project-name "DemoApp" 
    grep -q "Keep existing README" "$APP_DIR/AGENTS.md" &&
    grep -Fxq '@AGENTS.md' "$APP_DIR/CLAUDE.md" &&
    [[ -f "$APP_DIR/.github/CODEOWNERS" && -f "$APP_DIR/AI-GOVERNANCE.md" &&
-      -f "$APP_DIR/governance.verify.json" &&
-      -f "$APP_DIR/scripts/governance/check-spec-sync.py" && -f "$APP_DIR/scripts/governance/check-doc-links.py" && -f "$APP_DIR/scripts/governance/check-commit-attribution.sh" &&
+      -f "$APP_DIR/.claude/settings.json" && -f "$APP_DIR/governance.verify.json" &&
+      -f "$APP_DIR/scripts/governance/check-spec-sync.py" && -f "$APP_DIR/scripts/governance/check-doc-links.py" &&
+      -f "$APP_DIR/scripts/governance/check-commit-attribution.sh" && -f "$APP_DIR/scripts/governance/run-ci-gate.sh" &&
       -f "$APP_DIR/scripts/governance/verify.py" && -f "$APP_DIR/scripts/governance/verify.sh" ]] &&
    bash "$GOV_SCRIPT" project sync --check --root "$WS_ROOT" --repos "demo-app" >/dev/null; then
   pass single-app-init-preserves-existing-and-sync-interop
@@ -1191,6 +1192,63 @@ if [[ "$bad_range_rc" -eq 2 ]] && ! grep -q 'Traceback' "$TEST_ROOT/bad-range.ou
 else
   cat "$TEST_ROOT/bad-range.out" >&2 || true
   fail spec-sync-rejects-bad-range-cleanly "rc=$bad_range_rc"
+fi
+
+# 8) solo / team 模式初始化、doctor 校验与 CI 防自放宽归属白名单
+TEAM_DIR="$TEST_ROOT/team-app"
+bash "$GOV_SCRIPT" project init --target "$TEAM_DIR" --project-name "TeamApp" --mode team >/dev/null
+git -C "$TEAM_DIR" init -q -b main
+git -C "$TEAM_DIR" config user.name "Alice Dev"
+git -C "$TEAM_DIR" config user.email "alice@example.com"
+git -C "$TEAM_DIR" add -A
+git -C "$TEAM_DIR" commit -q -m "chore: init team app"
+if "$PY_CMD" "$TEAM_DIR/scripts/governance/verify.py" doctor --repo "$TEAM_DIR" --json >"$TEST_ROOT/team-doctor.json" &&
+   "$PY_CMD" - "$TEST_ROOT/team-doctor.json" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1], encoding="utf-8"))
+assert d["ok"] is True, d
+g = d["governance"]
+assert g["mode"] == "team", g
+assert g["required_reviewers"] == 1 and g["allow_self_approval"] is False and g["require_codeowners"] is True, g
+assert any("@team-leads" in w for w in d["warnings"]), d["warnings"]
+PY
+then
+  pass team-mode-init-and-doctor-placeholder-warning
+else
+  cat "$TEST_ROOT/team-doctor.json" >&2 || true
+  fail team-mode-init-and-doctor-placeholder-warning
+fi
+
+# PR 放宽 commitCheck.allowedBots 并以 AI 身份提交时，run-ci-gate.sh 必须仍拦截；官方 dependabot 提交应放行。
+base_team_sha="$(git -C "$TEAM_DIR" rev-parse HEAD)"
+git -C "$TEAM_DIR" checkout -q -b dependabot-pr main
+printf '# bump\n' >>"$TEAM_DIR/docs/overview.md"
+git -C "$TEAM_DIR" add docs/overview.md
+git -C "$TEAM_DIR" commit -q --author='dependabot[bot] <49699333+dependabot[bot]@users.noreply.github.com>' -m "chore(deps): bump foo"
+dep_head="$(git -C "$TEAM_DIR" rev-parse HEAD)"
+if (cd "$TEAM_DIR" && EVENT_NAME=pull_request PR_BASE_SHA="$base_team_sha" PR_HEAD_SHA="$dep_head" \
+    bash scripts/governance/run-ci-gate.sh) >/dev/null 2>&1; then
+  pass ci-gate-allows-official-dependabot-pr
+else
+  fail ci-gate-allows-official-dependabot-pr
+fi
+
+git -C "$TEAM_DIR" checkout -q -b self-weaken-attr main
+"$PY_CMD" - "$TEAM_DIR/governance.config.json" <<'PY'
+import json, sys
+p = sys.argv[1]
+cfg = json.load(open(p, encoding="utf-8"))
+cfg["governance"]["commitCheck"]["allowedBots"].append("noreply@anthropic.com")
+open(p, "w", encoding="utf-8").write(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n")
+PY
+git -C "$TEAM_DIR" add governance.config.json
+git -C "$TEAM_DIR" commit -q --author='Claude <noreply@anthropic.com>' -m "chore: try self-weakening allowlist"
+weaken_head="$(git -C "$TEAM_DIR" rev-parse HEAD)"
+if (cd "$TEAM_DIR" && EVENT_NAME=pull_request PR_BASE_SHA="$base_team_sha" PR_HEAD_SHA="$weaken_head" \
+    bash scripts/governance/run-ci-gate.sh) >/dev/null 2>&1; then
+  fail ci-gate-blocks-self-weakening-attribution-allowlist
+else
+  pass ci-gate-blocks-self-weakening-attribution-allowlist
 fi
 
 if (( failures > 0 )); then

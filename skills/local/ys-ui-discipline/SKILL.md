@@ -1,5 +1,5 @@
 ---
-name: ys-ui-copy-discipline
+name: ys-ui-discipline
 description: Enforce minimal, high-signal UI copy when generating, modifying, or auditing pages and components: default to omitting subtitles, row/card/section descriptions, filler dialog bodies, empty-state blurbs, and form helper text unless explicitly specified or required to prevent misuse, irreversible loss, non-obvious behavior, or hard limits. 涵盖页面生成文案把关、组件描述槽位自查与存量页面冗余说明清理。
 ---
 

@@ -28,8 +28,8 @@ from urllib.parse import urlsplit
 
 sys.dont_write_bytecode = True
 
-DEFAULT_STATE_DIR = Path.home() / ".local" / "state" / "agent-governance" / "verify"
-STATE_DIR_ENV = "AGENT_GOVERNANCE_VERIFY_STATE_DIR"
+DEFAULT_STATE_DIR = Path.home() / ".local" / "state" / "agents-governance" / "verify"
+STATE_DIR_ENV = "AGENTS_GOVERNANCE_VERIFY_STATE_DIR"
 CONFIG_FILENAME = "governance.verify.json"
 
 TERMINAL_STATES = frozenset(
@@ -3228,6 +3228,146 @@ def cmd_list(args: argparse.Namespace) -> int:
         conn.close()
 
 
+def inspect_governance_config(repo_root: Path) -> Tuple[Optional[Dict[str, Any]], List[str], List[str]]:
+    cfg_path = repo_root / "governance.config.json"
+    if not cfg_path.exists():
+        return None, [], []
+    errors: List[str] = []
+    warnings: List[str] = []
+    try:
+        raw = json.loads(cfg_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        return None, [f"Invalid governance.config.json: {exc}"], []
+    if not isinstance(raw, dict):
+        return None, ["governance.config.json root must be a JSON object."], []
+
+    gov = raw.get("governance")
+    if gov is None:
+        gov = {}
+    elif not isinstance(gov, dict):
+        return None, ["governance.config.json 'governance' must be a JSON object."], []
+
+    mode = gov.get("mode", "personal")
+    if mode not in ("personal", "team"):
+        errors.append(f"governance.mode must be 'personal' or 'team', got {mode!r}.")
+        mode = "personal"
+
+    default_reviewers = 1 if mode == "team" else 0
+    default_self_approve = mode == "personal"
+    default_codeowners = mode == "team"
+
+    approval = gov.get("approval", {})
+    if not isinstance(approval, dict):
+        errors.append("governance.approval must be a JSON object.")
+        approval = {}
+    req_reviewers = approval.get("requiredReviewers", default_reviewers)
+    if isinstance(req_reviewers, bool) or not isinstance(req_reviewers, int) or req_reviewers < 0:
+        errors.append("governance.approval.requiredReviewers must be a non-negative integer.")
+        req_reviewers = default_reviewers
+    allow_self = approval.get("allowSelfApproval", default_self_approve)
+    if not isinstance(allow_self, bool):
+        errors.append("governance.approval.allowSelfApproval must be a boolean.")
+        allow_self = default_self_approve
+    req_codeowners = approval.get("requireCodeowners", default_codeowners)
+    if not isinstance(req_codeowners, bool):
+        errors.append("governance.approval.requireCodeowners must be a boolean.")
+        req_codeowners = default_codeowners
+
+    guardrails = gov.get("guardrails", {})
+    if not isinstance(guardrails, dict):
+        errors.append("governance.guardrails must be a JSON object.")
+        guardrails = {}
+    guardrail_scope = guardrails.get("scope", "project")
+    if guardrail_scope not in ("project", "org"):
+        errors.append(f"governance.guardrails.scope must be 'project' or 'org', got {guardrail_scope!r}.")
+        guardrail_scope = "project"
+
+    metrics = gov.get("metrics", {})
+    if not isinstance(metrics, dict):
+        errors.append("governance.metrics must be a JSON object.")
+        metrics = {}
+    metrics_enabled = metrics.get("enabled", False)
+    if not isinstance(metrics_enabled, bool):
+        errors.append("governance.metrics.enabled must be a boolean.")
+        metrics_enabled = False
+
+    commit_check = gov.get("commitCheck", {})
+    if not isinstance(commit_check, dict):
+        errors.append("governance.commitCheck must be a JSON object.")
+        commit_check = {}
+    allowed_bots = commit_check.get("allowedBots", [])
+    if not isinstance(allowed_bots, list) or not all(
+        isinstance(x, str) and x.strip() and x == x.strip() and "@" in x and not any(ch.isspace() for ch in x)
+        for x in allowed_bots
+    ):
+        errors.append("governance.commitCheck.allowedBots must be an array of valid email strings.")
+        allowed_bots = []
+    pr_label = commit_check.get("prLabel", {})
+    if not isinstance(pr_label, dict):
+        errors.append("governance.commitCheck.prLabel must be a JSON object.")
+        pr_label = {}
+    pr_label_enabled = pr_label.get("enabled", False)
+    if not isinstance(pr_label_enabled, bool):
+        errors.append("governance.commitCheck.prLabel.enabled must be a boolean.")
+        pr_label_enabled = False
+    pr_label_name = pr_label.get("name", "ai-assisted")
+    if not isinstance(pr_label_name, str) or not pr_label_name.strip():
+        errors.append("governance.commitCheck.prLabel.name must be a non-empty string.")
+        pr_label_name = "ai-assisted"
+
+    claude_settings = repo_root / ".claude" / "settings.json"
+    if claude_settings.is_file():
+        try:
+            cs_raw = json.loads(claude_settings.read_text(encoding="utf-8"))
+            if not isinstance(cs_raw, dict):
+                errors.append(".claude/settings.json root must be a JSON object.")
+        except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+            errors.append(f"Invalid .claude/settings.json: {exc}")
+    elif guardrail_scope == "project" and mode == "team":
+        warnings.append("Team mode with project guardrails expects .claude/settings.json.")
+
+    if mode == "personal":
+        if req_reviewers > 0 and not allow_self:
+            warnings.append(
+                "Personal mode with requiredReviewers > 0 and allowSelfApproval=false may self-block PR merges on GitHub."
+            )
+        if guardrail_scope == "org":
+            warnings.append("Personal mode usually uses guardrails.scope='project' (org requires MDM/system paths).")
+        if metrics_enabled:
+            warnings.append("Personal mode usually keeps governance.metrics.enabled=false.")
+    else:
+        if req_reviewers < 1 or allow_self:
+            warnings.append(
+                "Team mode recommends governance.approval.requiredReviewers >= 1 and allowSelfApproval=false."
+            )
+        if req_codeowners:
+            codeowners = repo_root / ".github" / "CODEOWNERS"
+            if not codeowners.is_file():
+                warnings.append("Team mode with requireCodeowners=true is missing .github/CODEOWNERS.")
+            else:
+                try:
+                    co_text = codeowners.read_text(encoding="utf-8", errors="replace")
+                    if "@team-leads" in co_text:
+                        warnings.append(
+                            ".github/CODEOWNERS still contains placeholder '@team-leads'; replace with real owners before enforcing team branch protection."
+                        )
+                except OSError as exc:
+                    warnings.append(f"Unable to read .github/CODEOWNERS: {exc}")
+
+    summary: Dict[str, Any] = {
+        "mode": mode,
+        "required_reviewers": req_reviewers,
+        "allow_self_approval": allow_self,
+        "require_codeowners": req_codeowners,
+        "guardrails_scope": guardrail_scope,
+        "metrics_enabled": metrics_enabled,
+        "allowed_bots": len(allowed_bots),
+        "pr_label_enabled": pr_label_enabled,
+        "pr_label_name": pr_label_name,
+    }
+    return summary, errors, warnings
+
+
 def cmd_doctor(args: argparse.Namespace) -> int:
     errors: List[str] = []
     warnings: List[str] = []
@@ -3262,6 +3402,7 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     config_valid = False
     config_path = ""
     executor_type = ""
+    governance_summary: Optional[Dict[str, Any]] = None
     if repo is not None:
         config_path = str(repo.repo_root / CONFIG_FILENAME)
         config, cfg_errors, unconfigured_profiles = load_and_validate_config(repo.repo_root)
@@ -3274,6 +3415,9 @@ def cmd_doctor(args: argparse.Namespace) -> int:
             warnings.append(
                 f"Profile {prof!r} has \"configured\": false; submit will fail closed until real commands are configured."
             )
+        governance_summary, gov_errors, gov_warnings = inspect_governance_config(repo.repo_root)
+        errors.extend(gov_errors)
+        warnings.extend(gov_warnings)
 
     state_dir: Optional[Path] = None
     state_dir_safe = False
@@ -3363,6 +3507,7 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         "ci_cli_ok": ci_cli_ok,
         "profiles": sorted((config.get("profiles") or {}).keys()) if config else [],
         "unconfigured_profiles": sorted(unconfigured_profiles),
+        "governance": governance_summary,
         "warnings": warnings,
         "errors": errors,
     }
@@ -3372,6 +3517,11 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         f"repo_root: {payload['repo_root'] or '(none)'}  executor: {executor_type or '(none)'}",
         f"state_dir: {payload['state_dir'] or '(invalid)'}  safe: {state_dir_safe}  writable: {state_dir_writable}",
     ]
+    if governance_summary is not None:
+        human.append(
+            f"governance: mode={governance_summary['mode']}  guardrails={governance_summary['guardrails_scope']}  "
+            f"reviewers={governance_summary['required_reviewers']}  metrics={governance_summary['metrics_enabled']}"
+        )
     if unconfigured_profiles:
         human.append(f"unconfigured_profiles: {', '.join(sorted(unconfigured_profiles))}")
     for w in warnings:

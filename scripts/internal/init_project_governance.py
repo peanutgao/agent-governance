@@ -390,6 +390,7 @@ def main(argv: List[str]) -> int:
     )
     parser.add_argument("--target", required=True, type=Path)
     parser.add_argument("--project-name", default="")
+    parser.add_argument("--mode", choices=("personal", "team"), default=None, help="Governance mode: personal (default) or team.")
     parser.add_argument("--apps", action="append", default=[], help="Comma-separated sub-app dirs for monorepo init.")
     parser.add_argument("--add-app", action="append", default=[], help="Add sub-app dir(s) to an initialized repo.")
     parser.add_argument("--dry-run", action="store_true")
@@ -398,6 +399,10 @@ def main(argv: List[str]) -> int:
     if args.apps and args.add_app:
         print("错误: --apps 与 --add-app 不能同时使用。", file=sys.stderr)
         return 2
+    if args.add_app and args.mode is not None:
+        print("错误: --mode 仅用于新建初始化，不能与 --add-app 同时使用（请直接编辑 governance.config.json）。", file=sys.stderr)
+        return 2
+    mode = args.mode or "personal"
 
     try:
         version = read_version(repo_dir)
@@ -507,6 +512,20 @@ def main(argv: List[str]) -> int:
 
         cfg = json.loads(files["governance.config.json"])
         cfg["projectName"] = project_name
+        gov_cfg = cfg.setdefault("governance", {})
+        gov_cfg["mode"] = mode
+        if mode == "team":
+            gov_cfg["approval"] = {
+                "requiredReviewers": 1,
+                "allowSelfApproval": False,
+                "requireCodeowners": True,
+            }
+        else:
+            gov_cfg["approval"] = {
+                "requiredReviewers": 0,
+                "allowSelfApproval": True,
+                "requireCodeowners": False,
+            }
         if app_entries:
             cfg["layout"] = "monorepo"
             cfg["apps"] = app_entries
@@ -542,10 +561,14 @@ def main(argv: List[str]) -> int:
                     atomic_write(dest, data, executable=is_executable(rel))
 
         tag = "[dry-run] " if args.dry_run else ""
-        print(f"{tag}✓ 已初始化项目治理骨架 (baseline-version={version}): {target}（新建 {created} 项，保留既有 {skipped} 项）")
+        print(f"{tag}✓ 已初始化项目治理骨架 (baseline-version={version}, mode={mode}): {target}（新建 {created} 项，保留既有 {skipped} 项）")
         if not args.dry_run:
             print("  - 在 AGENTS.md 与 governance.verify.json 填写真实 V1 命令并设 configured=true，否则模板 CI 的 Project V1 检查将失败。")
-            print("  - 将 .github/CODEOWNERS 的 @team-leads 替换为真实负责人，并运行 `bash scripts/governance/install-hooks.sh`。")
+            if mode == "team":
+                print("  - 团队模式：将 .github/CODEOWNERS 的 @team-leads 替换为真实负责人，并在远端分支保护开启必过检查与 CODEOWNERS 审批。")
+            else:
+                print("  - 个人模式（personal）：后续扩到团队只需在 governance.config.json 将 governance.mode 改为 team 并替换 .github/CODEOWNERS。")
+            print("  - 运行 `bash scripts/governance/install-hooks.sh` 启用本地 commit-msg 门禁。")
         return 0
     except Exception as exc:
         print(f"错误: {exc}", file=sys.stderr)

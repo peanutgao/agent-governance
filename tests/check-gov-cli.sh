@@ -6,7 +6,7 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 GOV="$ROOT_DIR/scripts/gov"
 TMP_BASE="${TMPDIR:-/tmp}"
 TMP_BASE="${TMP_BASE%/}"
-TEST_ROOT="$(mktemp -d "$TMP_BASE/agent-governance-gov-cli.XXXXXX")"
+TEST_ROOT="$(mktemp -d "$TMP_BASE/agents-governance-gov-cli.XXXXXX")"
 cleanup() { rm -rf "$TEST_ROOT"; }
 trap cleanup EXIT
 
@@ -68,6 +68,9 @@ expect_code missing-cmd 2 bash "$GOV"
 expect_code empty-cmd 2 bash "$GOV" ""
 expect_code unknown-cmd 2 bash "$GOV" unknown-cmd
 expect_code install-extra-arg 2 bash "$GOV" install --unknown
+expect_code install-mode-missing-value 2 bash "$GOV" install --mode
+expect_code install-mode-invalid 2 bash "$GOV" install --mode bogus
+expect_code project-init-add-app-and-mode-conflict 2 bash "$GOV" project init --target "$TEST_ROOT/x" --add-app a --mode team
 expect_code distribute-empty-arg 2 bash "$GOV" distribute ""
 expect_code check-empty-sub 2 bash "$GOV" check ""
 expect_code check-all-extra-arg 2 bash "$GOV" check all --unknown
@@ -82,6 +85,7 @@ expect_code test-extra-arg 2 bash "$GOV" test --unknown
 
 # 4. 各子命令真实路由连通（只读/dry-run/隔离 HOME，无副作用）。
 expect_code route-check-paths-list 0 bash "$GOV" check paths --list
+expect_code route-check-author-policy 0 bash "$GOV" check author --print-policy
 expect_code route-check-attribution-policy 0 bash "$GOV" check attribution --print-policy
 expect_code route-check-attr-alias 0 bash "$GOV" check attr --print-policy
 expect_code route-skills-help 0 bash "$GOV" skills --help
@@ -96,7 +100,7 @@ case "$(uname -s)" in
   MINGW*|MSYS*)
     fake_win_home="$(cygpath -w "$fake_home")"
     if env -u CLAUDE_CONFIG_DIR -u PI_CODING_AGENT_DIR -u XDG_CONFIG_HOME -u OPENCODE_CONFIG_DIR \
-      -u DSH_HOME -u WORKBUDDY_CONFIG_DIR -u AGENT_GOVERNANCE_ALLOW_EXTERNAL_TARGETS \
+      -u DSH_HOME -u WORKBUDDY_CONFIG_DIR -u ZCODE_HOME -u AGENTS_GOVERNANCE_ALLOW_EXTERNAL_TARGETS \
       HOME="$fake_home" USERPROFILE="$fake_win_home" \
       bash "$GOV" distribute --list-targets >"$TEST_ROOT/dist-targets.out" 2>&1 &&
       grep -q 'AGENTS.md' "$TEST_ROOT/dist-targets.out"; then
@@ -105,7 +109,7 @@ case "$(uname -s)" in
     ;;
   *)
     if env -u CLAUDE_CONFIG_DIR -u PI_CODING_AGENT_DIR -u XDG_CONFIG_HOME -u OPENCODE_CONFIG_DIR \
-      -u DSH_HOME -u WORKBUDDY_CONFIG_DIR -u AGENT_GOVERNANCE_ALLOW_EXTERNAL_TARGETS \
+      -u DSH_HOME -u WORKBUDDY_CONFIG_DIR -u ZCODE_HOME -u AGENTS_GOVERNANCE_ALLOW_EXTERNAL_TARGETS \
       HOME="$fake_home" \
       bash "$GOV" distribute --list-targets >"$TEST_ROOT/dist-targets.out" 2>&1 &&
       grep -q 'AGENTS.md' "$TEST_ROOT/dist-targets.out"; then

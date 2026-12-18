@@ -5,7 +5,7 @@ description: Detailed change flow for L2 contract/architecture changes, non-obvi
 
 # 变更与实现详细流程
 
-本 Skill 是 `agent-governance` 针对复杂变更的**按需触发**流程。未命中下表的普通 L0/L1 任务按全局和项目规则执行。
+本 Skill 是 `agents-governance` 针对复杂变更的**按需触发**流程。未命中下表的普通 L0/L1 任务按全局和项目规则执行。
 
 ## 路由
 

@@ -8,7 +8,7 @@ source "$ROOT_DIR/$KIT/_python.sh"
 PY_CMD="$(resolve_gov_python)"
 TMP_BASE="${TMPDIR:-/tmp}"
 TMP_BASE="${TMP_BASE%/}"
-TEST_ROOT="$(mktemp -d "$TMP_BASE/agent-governance-rule-paths.XXXXXX")"
+TEST_ROOT="$(mktemp -d "$TMP_BASE/agents-governance-rule-paths.XXXXXX")"
 
 cleanup() {
   rm -rf "$TEST_ROOT"

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-repo_url=https://github.com/peanutgao/agent-governance.git
-state_dir="$HOME/.local/share/agent-governance/bootstrap"
+repo_url=https://github.com/peanutgao/agents-governance.git
+state_dir="$HOME/.local/share/agents-governance/bootstrap"
 python_command=python3
 runtime_stage=
 
@@ -63,7 +63,7 @@ main() {
     Darwin|Linux) ;;
     MINGW*|MSYS*)
       python_command=python
-      state_dir="$(cygpath -u "$USERPROFILE")/.local/share/agent-governance/bootstrap"
+      state_dir="$(cygpath -u "$USERPROFILE")/.local/share/agents-governance/bootstrap"
       ;;
     *) fail '此系统请使用对应的新设备部署入口。' ;;
   esac
@@ -92,22 +92,75 @@ main() {
   export GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=/bin/false
   export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=credential.helper GIT_CONFIG_VALUE_0=
 
+  local target_ref="${AGENTS_GOVERNANCE_VERSION:-main}"
+  if [[ -z "$target_ref" || "$target_ref" == -* || "$target_ref" == *..* || "$target_ref" == *[[:space:]]* ]]; then
+    fail "非法的 AGENTS_GOVERNANCE_VERSION: $target_ref"
+  fi
+  if [[ -n "${AGENTS_GOVERNANCE_MODE:-}" ]]; then
+    case "$AGENTS_GOVERNANCE_MODE" in
+      personal|team|core) ;;
+      *) fail "非法的 AGENTS_GOVERNANCE_MODE: $AGENTS_GOVERNANCE_MODE（可选: personal / team / core）" ;;
+    esac
+  fi
+
   local checkout="$state_dir/repo"
   if [[ -e "$checkout" || -L "$checkout" ]]; then
     [[ ! -L "$checkout" && -d "$checkout/.git" ]] || fail "部署目录已被占用: $checkout"
     [[ "$(git -C "$checkout" remote get-url origin)" == "$repo_url" ]] || fail "部署目录的 origin 不匹配: $checkout"
-    [[ "$(git -C "$checkout" symbolic-ref --quiet --short HEAD)" == main ]] || fail "部署目录需要处于 main 分支: $checkout"
     local changes
     changes="$(git -C "$checkout" status --porcelain)"
     [[ -z "$changes" ]] || fail "部署目录有本地改动: $checkout"
-    git -C "$checkout" -c core.hooksPath=/dev/null pull --ff-only origin main
   else
     git -c core.hooksPath=/dev/null clone --branch main --config core.autocrlf=false "$repo_url" "$checkout"
   fi
+
   local current published
-  current="$(git -C "$checkout" rev-parse HEAD)"
-  published="$(git -C "$checkout" rev-parse refs/remotes/origin/main)"
-  [[ "$current" == "$published" ]] || fail "部署目录与 origin/main 不一致: $checkout"
+  if [[ "$target_ref" == main ]]; then
+    git -C "$checkout" -c core.hooksPath=/dev/null fetch --quiet origin main
+    local branch
+    branch="$(git -C "$checkout" symbolic-ref --quiet --short HEAD || true)"
+    if [[ "$branch" != main ]]; then
+      git -C "$checkout" -c core.hooksPath=/dev/null checkout -q main
+    fi
+    git -C "$checkout" -c core.hooksPath=/dev/null pull --ff-only origin main
+    current="$(git -C "$checkout" rev-parse HEAD)"
+    published="$(git -C "$checkout" rev-parse refs/remotes/origin/main)"
+    [[ "$current" == "$published" ]] || fail "部署目录与 origin/main 不一致: $checkout"
+    unset AGENTS_GOVERNANCE_PINNED_TAG
+  else
+    local resolved_tag="$target_ref"
+    if [[ "$target_ref" == latest ]]; then
+      git -C "$checkout" -c core.hooksPath=/dev/null fetch --quiet --tags origin
+      resolved_tag="$(
+        git -C "$checkout" ls-remote --tags origin 'refs/tags/v*' |
+          "$python_command" -B -c '
+import re, sys
+ver_re = re.compile(r"^refs/tags/(v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$")
+best = None
+for line in sys.stdin:
+    parts = line.strip().split("\t")
+    if len(parts) != 2 or parts[1].endswith("^{}"):
+        continue
+    m = ver_re.match(parts[1])
+    if not m:
+        continue
+    key = (int(m.group(2)), int(m.group(3)), int(m.group(4)))
+    if best is None or key > best[0]:
+        best = (key, m.group(1))
+if best is None:
+    sys.exit(1)
+print(best[1])
+'
+      )" || fail "远端仓库未找到可用的 SemVer 发布标签（vX.Y.Z）。"
+    fi
+    git -C "$checkout" -c core.hooksPath=/dev/null fetch --quiet origin "refs/tags/${resolved_tag}:refs/tags/${resolved_tag}" ||
+      fail "无法从 origin 获取标签: $resolved_tag"
+    git -C "$checkout" -c core.hooksPath=/dev/null checkout --detach -q "refs/tags/${resolved_tag}^{commit}"
+    current="$(git -C "$checkout" rev-parse HEAD)"
+    published="$(git -C "$checkout" rev-parse "refs/tags/${resolved_tag}^{commit}")"
+    [[ "$current" == "$published" ]] || fail "部署目录与锁定标签 ${resolved_tag} 不一致: $checkout"
+    export AGENTS_GOVERNANCE_PINNED_TAG="$resolved_tag"
+  fi
 
   # 恢复调用方原有 umask，避免把 077 权限泄露给下游分发的共享入口（如 OrbStack work/CLAUDE.md）。
   umask "$orig_umask"

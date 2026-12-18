@@ -219,7 +219,7 @@ fi
 
 tmp_base="${TMPDIR:-/tmp}"
 tmp_base="${tmp_base%/}"
-tmp_dir="$(mktemp -d "$tmp_base/agent-governance-sync.XXXXXX")"
+tmp_dir="$(mktemp -d "$tmp_base/agents-governance-sync.XXXXXX")"
 staged_file=
 cleanup() {
   [[ -z "$staged_file" ]] || rm -f "$staged_file"

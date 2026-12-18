@@ -1,5 +1,5 @@
 ---
-name: ys-doc-gardening
+name: ys-doc-check
 description: Audit and maintain repository specs, docs, todos, and rules against actual code drift (doc gardening): broken links and anchors, stale specs, unarchived completed todos, high-frequency Spec-Exempt hotspots, and recurring rules ready to promote into native linters. 涵盖文档巡检、Spec 保鲜、过期 Todo 归档、豁免热点审计与规则做减法。
 ---
 

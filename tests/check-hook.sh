@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-TEST_ROOT="$(mktemp -d /tmp/agent-governance-hook.XXXXXX)"
+TEST_ROOT="$(mktemp -d /tmp/agents-governance-hook.XXXXXX)"
 
 cleanup() {
   rm -rf "$TEST_ROOT"

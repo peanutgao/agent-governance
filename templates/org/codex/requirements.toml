@@ -1,0 +1,11 @@
+# Enterprise Codex requirements baseline (deploy via MDM or system path).
+# Paths:
+#   macOS / Linux: /etc/codex/requirements.toml
+#   Windows:       %ProgramData%\OpenAI\Codex\requirements.toml
+
+allowed_approval_policies = ["on-request"]
+allowed_sandbox_modes = ["read-only", "workspace-write"]
+
+# Uncomment to restrict MCP servers to an approved corporate inventory
+# (an empty table disables all unmanaged MCP servers):
+# [mcp_servers]

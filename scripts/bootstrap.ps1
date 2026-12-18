@@ -1,8 +1,8 @@
 # Windows PowerShell 5.1 or later (ASCII-only for PS 5.1 compatibility)
 $ErrorActionPreference = 'Stop'
 [System.Net.ServicePointManager]::SecurityProtocol = [System.Net.ServicePointManager]::SecurityProtocol -bor 3072
-$source = 'https://raw.githubusercontent.com/peanutgao/agent-governance/main/scripts'
-$state = Join-Path $env:USERPROFILE '.local\share\agent-governance\bootstrap'
+$source = 'https://raw.githubusercontent.com/peanutgao/agents-governance/main/scripts'
+$state = Join-Path $env:USERPROFILE '.local\share\agents-governance\bootstrap'
 $runtime = Join-Path $state 'runtime-win'
 $originalPath = $env:Path
 $originalMamba = $env:MAMBA_ROOT_PREFIX
@@ -63,7 +63,7 @@ function Resolve-LocalBootstrapScript {
 [void](New-Item -ItemType Directory -Path $state -Force)
 $lock = [System.IO.File]::Open((Join-Path $state 'windows-runtime.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
 try {
-    $temporary = Join-Path ([System.IO.Path]::GetTempPath()) ('agent-governance-' + [guid]::NewGuid().ToString('N'))
+    $temporary = Join-Path ([System.IO.Path]::GetTempPath()) ('agents-governance-' + [guid]::NewGuid().ToString('N'))
     [void](New-Item -ItemType Directory -Path $temporary)
     $bash = Use-Runtime ''
     if (!$bash) {
@@ -110,7 +110,7 @@ try {
     if (!$launcher) {
         $launcher = Join-Path $temporary 'bootstrap.sh'
         Invoke-WebRequest -UseBasicParsing -TimeoutSec 120 -Uri "$source/bootstrap.sh" -OutFile $launcher
-        if ((Get-FileHash -Algorithm SHA256 -LiteralPath $launcher).Hash -ne 'b458236b6170127af832e7e6d3bc874044f94468992cfb4254cac2b980d217ff') {
+        if ((Get-FileHash -Algorithm SHA256 -LiteralPath $launcher).Hash -ne 'cd4f2c2b302cff72f954c391a294379a04de655e7260608a72a36db4e5a86016') {
             throw 'Bootstrap script checksum mismatch.'
         }
     }

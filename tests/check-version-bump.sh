@@ -5,7 +5,7 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CHECKER="$ROOT_DIR/scripts/internal/check-version-bump.sh"
 TMP_BASE="${TMPDIR:-/tmp}"
 TMP_BASE="${TMP_BASE%/}"
-TEST_ROOT="$(mktemp -d "$TMP_BASE/agent-governance-version-bump.XXXXXX")"
+TEST_ROOT="$(mktemp -d "$TMP_BASE/agents-governance-version-bump.XXXXXX")"
 
 cleanup() {
   rm -rf "$TEST_ROOT"

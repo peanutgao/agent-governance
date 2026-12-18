@@ -2,6 +2,31 @@
   "schemaVersion": 1,
   "projectName": "__PROJECT_NAME__",
   "layout": "single",
+  "governance": {
+    "mode": "personal",
+    "approval": {
+      "requiredReviewers": 0,
+      "allowSelfApproval": true,
+      "requireCodeowners": false
+    },
+    "guardrails": {
+      "scope": "project"
+    },
+    "metrics": {
+      "enabled": false
+    },
+    "commitCheck": {
+      "allowedBots": [
+        "49699333+dependabot[bot]@users.noreply.github.com",
+        "29139614+renovate[bot]@users.noreply.github.com",
+        "41898282+github-actions[bot]@users.noreply.github.com"
+      ],
+      "prLabel": {
+        "enabled": false,
+        "name": "ai-assisted"
+      }
+    }
+  },
   "apps": [],
   "sourceRoots": [
     "src",

@@ -30,9 +30,16 @@ TARGETS = {
     "command-code": (None, ".commandcode/skills", ""),
     "omp": (None, ".omp/agent", "skills"),
     "workbuddy-ai": ("WORKBUDDY_CONFIG_DIR", ".workbuddy-ai", "skills"),
+    "zcode": ("ZCODE_HOME", ".zcode", "skills"),
     "antigravity": (None, ".gemini/config/skills", ""),
 }
 NAME = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
+TIERS = frozenset({"core", "team", "personal"})
+MODE_TIERS = {
+    "core": frozenset({"core"}),
+    "team": frozenset({"core", "team"}),
+    "personal": TIERS,
+}
 CHANGES = {"install", "update", "adopt"}
 READY = {"ready", "reuse"}
 EXCLUDE_FILES = frozenset({"metadata.json"})
@@ -54,6 +61,7 @@ class Skill:
     source: dict
     local: Path
     key: list
+    tier: str = "core"
 
 
 @dataclass
@@ -77,15 +85,39 @@ def skill_key(path, name):
     return path_key(path)
 
 
-def load_skills():
+def validate_mode(mode):
+    if mode not in MODE_TIERS:
+        raise ValueError(f"无效的 Skills 模式: {mode}（可选: personal / team / core）")
+    return mode
+
+
+def resolve_mode(explicit, state):
+    if explicit is not None:
+        return validate_mode(explicit)
+    env_mode = os.environ.get("AGENTS_GOVERNANCE_MODE", "").strip()
+    if env_mode:
+        return validate_mode(env_mode)
+    saved = state.get("mode") if isinstance(state, dict) else None
+    if saved is not None:
+        return validate_mode(saved)
+    return "personal"
+
+
+def load_skills(mode="personal"):
+    allowed_tiers = MODE_TIERS[validate_mode(mode)]
     manifest = read_json(SOURCE_ROOT / "manifest.json")
     skills = []
     for name, source in manifest["skills"].items():
         if not NAME.fullmatch(name):
             raise ValueError(f"无效的 Skill 名称: {name}")
+        tier = source.get("tier", "core")
+        if tier not in TIERS:
+            raise ValueError(f"无效的 Skill 分层 ({name}): {tier}")
+        if tier not in allowed_tiers:
+            continue
         if source["type"] == "local":
             local = SOURCE_ROOT / "local" / name
-            skills.append(Skill(name, source, local, skill_key(local, name)))
+            skills.append(Skill(name, source, local, skill_key(local, name), tier))
             continue
         path = source["path"]
         upstream_name = source.get("upstreamName", name)
@@ -105,7 +137,7 @@ def load_skills():
         if not re.fullmatch(r"[0-9a-f]{64}", windows_digest):
             raise ValueError(f"无效的 Windows 摘要: {name}")
         digest = windows_digest if os.name == "nt" else source["digest"]
-        skills.append(Skill(name, source, None, ["directory", digest]))
+        skills.append(Skill(name, source, None, ["directory", digest], tier))
     return skills
 
 
@@ -431,13 +463,13 @@ def report(targets, state):
         print(f"retained  {path}")
 
 
-def sync(args, skills, roots, store, state):
+def sync(args, skills, roots, store, state, mode="personal"):
     selected = set(args.adopt)
     if selected:
         current_plan = make_plan(skills, roots, store, state, set())
         conflicts = {target.identifier for target in current_plan if target.action == "conflict"}
         if selected - conflicts:
-            raise ValueError(f"--adopt 只接受预览中的冲突项: {', '.join(sorted(selected - conflicts))}")
+            raise ValueError(f"--overwrite / --adopt 只接受预览中的冲突项: {', '.join(sorted(selected - conflicts))}")
     plan = make_plan(skills, roots, store, state, selected, adopt_all=args.adopt_all)
     report(plan, state)
     changes = [target for target in plan if target.action in CHANGES]
@@ -455,13 +487,17 @@ def sync(args, skills, roots, store, state):
             store.apply(
                 [(target.path, sources[target.skill.name], target.current) for target in changes],
                 state,
+                mode=mode,
             )
-        print(f"已同步 {len(changes)} 个路径。")
+        print(f"已同步 {len(changes)} 个路径（mode={mode}）。")
+    elif state.get("mode") != mode and (store.state_path.exists() or mode != "personal"):
+        store.save_mode(state, mode)
     return int(any(target.action == "conflict" for target in plan))
 
 
-def prune(skills, roots, store, state):
-    plan = make_plan(skills, roots, store, state, set())
+def clean(all_skills, mode_skills, roots, store, state, remove_extra=False):
+    active_skills = mode_skills if remove_extra else all_skills
+    plan = make_plan(active_skills, roots, store, state, set())
     active_paths = {str(target.path) for target in plan}
     retained = sorted(set(state["managed"]) - active_paths)
     if not retained:
@@ -502,30 +538,41 @@ def prune(skills, roots, store, state):
 
 def main():
     parser = argparse.ArgumentParser(prog="bash scripts/gov skills", description=__doc__)
-    parser.add_argument("command", choices=("plan", "status", "sync", "prune", "rollback"))
-    parser.add_argument("--home", type=Path, help="用于隔离验证的用户目录")
-    parser.add_argument("--proxy", help="获取 GitHub 源时使用的 HTTP 或 SOCKS 代理")
-    parser.add_argument("--adopt", action="append", default=[], metavar="TOOL:SKILL")
-    parser.add_argument("--adopt-all", action="store_true", help="自动接管并覆盖全部同名冲突 Skill（仍建快照可回退）")
+    parser.add_argument(
+        "command",
+        choices=("plan", "status", "sync", "clean", "prune", "rollback"),
+        metavar="{plan,status,sync,clean,rollback}",
+        help="plan | status | sync | clean (alias: prune) | rollback",
+    )
+    parser.add_argument("--home", type=Path, help="Isolated home directory for testing / 隔离测试用户目录")
+    parser.add_argument("--mode", choices=("personal", "team", "core"), help="Skill tier mode (default: saved mode or personal) / 分层模式")
+    parser.add_argument("--proxy", help="HTTP or SOCKS proxy for GitHub downloads / 下载代理")
+    parser.add_argument("--overwrite", "--adopt", dest="adopt", action="append", default=[], metavar="TOOL:SKILL", help="Overwrite a specific conflicting skill (alias: --adopt) / 覆盖指定冲突项")
+    parser.add_argument("--overwrite-all", "--adopt-all", dest="adopt_all", action="store_true", help="Overwrite all conflicting skills with rollback snapshot (alias: --adopt-all) / 覆盖全部同名冲突")
+    parser.add_argument("--extra", action="store_true", help="With clean: also remove managed skills outside the active mode / 一并清理超出当前模式的副本")
     args = parser.parse_args()
     if (args.adopt or args.adopt_all or args.proxy) and args.command != "sync":
-        parser.error("--adopt、--adopt-all 和 --proxy 仅用于 sync")
+        parser.error("--overwrite、--overwrite-all（--adopt*）和 --proxy 仅用于 sync")
+    if args.extra and args.command not in {"clean", "prune"}:
+        parser.error("--extra 仅用于 clean")
+    if args.mode and args.command == "rollback":
+        parser.error("--mode 不能用于 rollback")
     if args.adopt and args.adopt_all:
-        parser.error("--adopt 与 --adopt-all 不能同时使用")
+        parser.error("--overwrite 与 --overwrite-all 不能同时使用")
     try:
         device = (args.home or Path.home()).resolve(strict=True)
-        state_root = (device / ".local/state/agent-governance/skills").resolve()
+        state_root = (device / ".local/state/agents-governance/skills").resolve()
         if not device.is_dir() or not inside(state_root, device):
             raise ValueError("用户目录或状态目录无效")
-        allow_external = args.home is None and os.environ.get("AGENT_GOVERNANCE_ALLOW_EXTERNAL_TARGETS") == "1"
+        allow_external = args.home is None and os.environ.get("AGENTS_GOVERNANCE_ALLOW_EXTERNAL_TARGETS") == "1"
         store = Store(state_root, device, allow_external)
-        if args.command != "rollback":
-            skills = load_skills()
-            roots = list(roots_for(device, args.home is not None))
         if args.command in {"plan", "status"}:
             if store.pending.exists():
-                raise ValueError("检测到中断的同步。运行 sync、prune 或 rollback 恢复后再查看状态。")
+                raise ValueError("检测到中断的同步。运行 sync、clean 或 rollback 恢复后再查看状态。")
             state = store.state()
+            mode = resolve_mode(args.mode, state)
+            skills = load_skills(mode)
+            roots = list(roots_for(device, args.home is not None))
             plan = make_plan(skills, roots, store, state, set())
             report(plan, state)
             return int(args.command == "status" and any(
@@ -540,9 +587,13 @@ def main():
             if args.command == "rollback":
                 print(f"已回退 {store.rollback(state)} 个路径。")
                 return 0
-            if args.command == "prune":
-                return prune(skills, roots, store, state)
-            return sync(args, skills, roots, store, state)
+            mode = resolve_mode(args.mode, state)
+            skills = load_skills(mode)
+            roots = list(roots_for(device, args.home is not None))
+            if args.command in {"clean", "prune"}:
+                all_skills = load_skills("personal")
+                return clean(all_skills, skills, roots, store, state, remove_extra=args.extra)
+            return sync(args, skills, roots, store, state, mode)
     except BlockingIOError:
         print("已有 Skills 同步正在执行。", file=sys.stderr)
         return 1

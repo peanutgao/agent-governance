@@ -1,11 +1,13 @@
 {
   "skills": {
     "grilling": {
+      "tier": "core",
       "type": "local",
       "upstream": "https://github.com/mattpocock/skills/tree/main/skills/productivity/grilling",
       "license": "MIT"
     },
     "codebase-design": {
+      "tier": "team",
       "type": "github",
       "repo": "mattpocock/skills",
       "path": "skills/engineering/codebase-design",
@@ -13,6 +15,7 @@
       "digest": "8aef2974423f5a5093aa9c207d49b1559761f9aeb77311ba05c7fb0d73c5afe2"
     },
     "diagnosing-bugs": {
+      "tier": "team",
       "type": "github",
       "repo": "mattpocock/skills",
       "path": "skills/engineering/diagnosing-bugs",
@@ -20,11 +23,13 @@
       "digest": "68419d2915e1e9baaaea70161592ecd3b69af2656bc1c5119099761829bc3550"
     },
     "code-review": {
+      "tier": "core",
       "type": "local",
       "upstream": "https://github.com/mattpocock/skills/tree/main/skills/engineering/code-review",
       "license": "MIT"
     },
     "write-swift": {
+      "tier": "personal",
       "type": "github",
       "repo": "emilkowalski/skills",
       "path": "skills/write-swift",
@@ -32,6 +37,7 @@
       "digest": "97756c1ddb276a2ac13cc06fd2cd921a35206818ff3da568aad579a2d373ad7c"
     },
     "apple-hig-review": {
+      "tier": "personal",
       "type": "github",
       "repo": "dickwu/apple-design-skill",
       "path": ".",
@@ -41,6 +47,7 @@
       "windowsDigest": "ef1e09bc3a4c6193ab0ee24acb8754d68e96871892bc74fe5ee387bfc2d0ece2"
     },
     "frontend-design": {
+      "tier": "team",
       "type": "github",
       "repo": "anthropics/skills",
       "path": "skills/frontend-design",
@@ -48,6 +55,7 @@
       "digest": "a1dea477bb5c44da1d7c8dc02662c832459df5a4883f1faf202cfe142f345c0a"
     },
     "research": {
+      "tier": "team",
       "type": "github",
       "repo": "mattpocock/skills",
       "path": "skills/engineering/research",
@@ -55,6 +63,7 @@
       "digest": "7ed12046cc030be6487a4c2876e3860a80336bcc78ce972b82e833b73aa2430e"
     },
     "archify": {
+      "tier": "personal",
       "type": "github",
       "repo": "tt-a1i/archify",
       "path": ".",
@@ -63,9 +72,11 @@
       "windowsDigest": "ddb05cc5ac1c7107b47517f8c116d6f01dbf4646050c3338069b4e445f63b247"
     },
     "evaluate-business-value": {
+      "tier": "personal",
       "type": "local"
     },
     "animate": {
+      "tier": "personal",
       "type": "github",
       "repo": "emilkowalski/skills",
       "path": "skills/animate",
@@ -73,6 +84,7 @@
       "digest": "9692415d211e3d0084efb3b06222504bc99d96051c5fafade2cb9c3afa4aa86e"
     },
     "animate-expo": {
+      "tier": "personal",
       "type": "github",
       "repo": "emilkowalski/skills",
       "path": "skills/animate-expo",
@@ -80,6 +92,7 @@
       "digest": "49c142535f9f67a8fb3ebcf953667e7fbebf813144fdc34b86ddeda5374ebe90"
     },
     "animation-performance": {
+      "tier": "personal",
       "type": "github",
       "repo": "emilkowalski/skills",
       "path": "skills/animation-performance",
@@ -87,6 +100,7 @@
       "digest": "3a013e25f4e8b41b96fda2a2c3c4946b8aac14c906750a66bb2d818a704115a2"
     },
     "animation-vocabulary": {
+      "tier": "personal",
       "type": "github",
       "repo": "emilkowalski/skills",
       "path": "skills/animation-vocabulary",
@@ -94,6 +108,7 @@
       "digest": "d4499d9562bd6b3a84bc13d45bfa12aa5a169256feb304ee41d40d69a5a80cd1"
     },
     "apple-design": {
+      "tier": "personal",
       "type": "github",
       "repo": "emilkowalski/skills",
       "path": "skills/apple-design",
@@ -101,6 +116,7 @@
       "digest": "6c754706abcfa114efd51b5d6d7c69e320065d0b6c759453268c050db8c80255"
     },
     "ask-emil": {
+      "tier": "personal",
       "type": "github",
       "repo": "emilkowalski/skills",
       "path": "skills/ask-emil",
@@ -108,6 +124,7 @@
       "digest": "ce6832dd2ce7553da6f6d637a9e5878e6b0fb7ae4c875ac25a7dce8dae26e148"
     },
     "ask-sonner": {
+      "tier": "personal",
       "type": "github",
       "repo": "emilkowalski/skills",
       "path": "skills/ask-sonner",
@@ -115,6 +132,7 @@
       "digest": "d7995c07b05219147100b25495fdeb888d02f56e939cd4a1dd3b186be5fde956"
     },
     "break-ui": {
+      "tier": "personal",
       "type": "github",
       "repo": "emilkowalski/skills",
       "path": "skills/break-ui",
@@ -122,6 +140,7 @@
       "digest": "5af43dfe19111fbe811a3495446b20a2dfa7fdca5edb50e203b356f50ae7613e"
     },
     "choreograph": {
+      "tier": "personal",
       "type": "github",
       "repo": "emilkowalski/skills",
       "path": "skills/choreograph",
@@ -129,6 +148,7 @@
       "digest": "c775733635d87758d74435ab9fb8c4eefad9d304fdb2e75dfd79e737b2ca4d59"
     },
     "emil-design-eng": {
+      "tier": "personal",
       "type": "github",
       "repo": "emilkowalski/skills",
       "path": "skills/emil-design-eng",
@@ -136,6 +156,7 @@
       "digest": "b4ca383c7d9b4c66ecbe26e696b04fae8f6085784fd7bcd1a4d2e23569949e13"
     },
     "find-animation-opportunities": {
+      "tier": "personal",
       "type": "github",
       "repo": "emilkowalski/skills",
       "path": "skills/find-animation-opportunities",
@@ -143,6 +164,7 @@
       "digest": "6db1709a71dfc9a9d2ff1c97d6082ab73f23526bf92047e7d3c5141771534e59"
     },
     "gestures": {
+      "tier": "personal",
       "type": "github",
       "repo": "emilkowalski/skills",
       "path": "skills/gestures",
@@ -150,6 +172,7 @@
       "digest": "ae44a9c1a41a980d113fc39f100adc428bf8a4918d3c3ebc5f6050d87ab6cbd4"
     },
     "improve-animations": {
+      "tier": "personal",
       "type": "github",
       "repo": "emilkowalski/skills",
       "path": "skills/improve-animations",
@@ -157,6 +180,7 @@
       "digest": "76bad6870b7d28576c4134e8ba9bc6cfb99e326fa99e11c3b0e7c60ca6b5e1db"
     },
     "learn-taste": {
+      "tier": "personal",
       "type": "github",
       "repo": "emilkowalski/skills",
       "path": "skills/learn-taste",
@@ -164,6 +188,7 @@
       "digest": "c7010a479572c83b16c4afd85ae610aa7de20cee19eefe700ffc142f624eaf05"
     },
     "mobile-native": {
+      "tier": "personal",
       "type": "github",
       "repo": "emilkowalski/skills",
       "path": "skills/mobile-native",
@@ -171,6 +196,7 @@
       "digest": "39c7832076c2193f99cb2559be5b4375bccd6724c3c35477920292382b9c3f84"
     },
     "pick-ui-library": {
+      "tier": "personal",
       "type": "github",
       "repo": "emilkowalski/skills",
       "path": "skills/pick-ui-library",
@@ -178,6 +204,7 @@
       "digest": "9852a65a74d5f411e45ca84488c29eeb75d177ec2c2eff0803050b1f45f9bf6d"
     },
     "prototype": {
+      "tier": "personal",
       "type": "github",
       "repo": "emilkowalski/skills",
       "path": "skills/prototype",
@@ -185,6 +212,7 @@
       "digest": "8789d19323caa592a5b300a54c924a1188878bed4023120d3be33347560eb755"
     },
     "remove-animations": {
+      "tier": "personal",
       "type": "github",
       "repo": "emilkowalski/skills",
       "path": "skills/remove-animations",
@@ -192,6 +220,7 @@
       "digest": "9188d6bd577c0ee7944d4cf51475e4a5fb22b2857fba75681027a52a3911b812"
     },
     "review-animations": {
+      "tier": "personal",
       "type": "github",
       "repo": "emilkowalski/skills",
       "path": "skills/review-animations",
@@ -199,6 +228,7 @@
       "digest": "ed94d8eb014143e40b186b485ff46a0d8d896debf80430c6b67486267f1918ed"
     },
     "impeccable": {
+      "tier": "personal",
       "type": "github",
       "repo": "pbakaus/impeccable",
       "path": ".",
@@ -208,26 +238,33 @@
       "windowsDigest": "f9af7cac6ba9cbcccde89cf4e33f5646a6fb0307734d9d3a32c292403eb22f30"
     },
     "superpowers": {
+      "tier": "team",
       "type": "local",
-      "upstream": "https://github.com/peanutgao/agent-governance"
+      "upstream": "https://github.com/peanutgao/agents-governance"
     },
     "ai-change-flow": {
+      "tier": "core",
       "type": "local",
-      "upstream": "https://github.com/peanutgao/agent-governance"
+      "upstream": "https://github.com/peanutgao/agents-governance"
     },
     "ys-project-governance": {
+      "tier": "core",
       "type": "local"
     },
-    "ys-doc-gardening": {
+    "ys-doc-check": {
+      "tier": "core",
       "type": "local"
     },
-    "ys-ui-copy-discipline": {
+    "ys-ui-discipline": {
+      "tier": "core",
       "type": "local"
     },
     "ys-code-audit": {
+      "tier": "core",
       "type": "local"
     },
     "continuity-transitions": {
+      "tier": "personal",
       "type": "local"
     }
   }

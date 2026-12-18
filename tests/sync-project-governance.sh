@@ -7,7 +7,7 @@ SCRIPT="$ROOT_DIR/scripts/internal/sync-project-governance.sh"
 GOV="$ROOT_DIR/scripts/gov"
 TMP_BASE="${TMPDIR:-/tmp}"
 TMP_BASE="${TMP_BASE%/}"
-TEST_ROOT="$(mktemp -d "$TMP_BASE/agent-governance-project-sync.XXXXXX")"
+TEST_ROOT="$(mktemp -d "$TMP_BASE/agents-governance-project-sync.XXXXXX")"
 
 cleanup() {
   rm -rf "$TEST_ROOT"
@@ -103,7 +103,7 @@ fi
 
 # 自动发现：跳过治理仓自身，保留目录名内部空格，只纳管含 .git / 快照 / 项目入口的子目录。
 discover_root="$TEST_ROOT/discover"
-discover_repo="$discover_root/agent-governance"
+discover_repo="$discover_root/agents-governance"
 mkdir -p "$discover_repo/global" "$discover_repo/scripts/internal" "$discover_repo/templates/project"
 cp "$GOV" "$discover_repo/scripts/gov"
 cp "$SCRIPT" "$discover_repo/scripts/internal/sync-project-governance.sh"
@@ -168,7 +168,7 @@ done
 cp "$original" "$tpl"
 
 # 显式把治理仓自身传给 --repos 也必须拒绝。
-if bash "$discover_repo/scripts/gov" project sync --root "$discover_root" --repos agent-governance >"$TEST_ROOT/reject-self.out" 2>&1; then
+if bash "$discover_repo/scripts/gov" project sync --root "$discover_root" --repos agents-governance >"$TEST_ROOT/reject-self.out" 2>&1; then
   printf 'FAIL reject-self-repo\n' >&2
   failures=$((failures + 1))
 else

@@ -2073,6 +2073,60 @@ elif action == "logs":
         deferred = next(json.loads(out) for p, (out, _) in zip(procs, results) if p.returncode == verify_mod.DEFERRED_EXIT_CODE)
         self.assertEqual(deferred["state"], "deferred")
 
+    def test_doctor_validates_governance_config_modes(self):
+        repo = init_git_repo(self.sandbox / "repo-gov-doctor")
+        write_verify_config(
+            repo,
+            {
+                "schemaVersion": 1,
+                "executor": {"type": "local-slot"},
+                "profiles": {"V1": {"tier": "V1", "mode": "sync", "configured": True, "command": py_cmd("print('ok')")}},
+            },
+        )
+        # Legacy governance.config.json without 'governance' block defaults to personal cleanly.
+        (repo / "governance.config.json").write_text(json.dumps({"schemaVersion": 1, "projectName": "Legacy"}) + "\n", encoding="utf-8")
+        proc = self.run_cli("doctor", "--repo", str(repo), "--json")
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        data = json.loads(proc.stdout)
+        self.assertTrue(data["ok"])
+        self.assertEqual(data["governance"]["mode"], "personal")
+
+        # Personal self-blocking approval emits warning, remains ok=True.
+        (repo / "governance.config.json").write_text(json.dumps({
+            "schemaVersion": 1,
+            "governance": {
+                "mode": "personal",
+                "approval": {"requiredReviewers": 1, "allowSelfApproval": False, "requireCodeowners": False},
+            },
+        }) + "\n", encoding="utf-8")
+        proc = self.run_cli("doctor", "--repo", str(repo), "--json")
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        data = json.loads(proc.stdout)
+        self.assertTrue(any("self-block" in w for w in data["warnings"]), data["warnings"])
+
+        # Invalid governance.mode fails doctor closed.
+        (repo / "governance.config.json").write_text(json.dumps({
+            "schemaVersion": 1,
+            "governance": {"mode": "enterprise"},
+        }) + "\n", encoding="utf-8")
+        proc = self.run_cli("doctor", "--repo", str(repo), "--json")
+        self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
+        data = json.loads(proc.stdout)
+        self.assertFalse(data["ok"])
+        self.assertTrue(any("governance.mode" in e for e in data["errors"]), data["errors"])
+
+        # Corrupted .claude/settings.json fails doctor closed.
+        (repo / "governance.config.json").write_text(json.dumps({
+            "schemaVersion": 1,
+            "governance": {"mode": "personal"},
+        }) + "\n", encoding="utf-8")
+        (repo / ".claude").mkdir(exist_ok=True)
+        (repo / ".claude" / "settings.json").write_text("{bad json", encoding="utf-8")
+        proc = self.run_cli("doctor", "--repo", str(repo), "--json")
+        self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
+        data = json.loads(proc.stdout)
+        self.assertTrue(any(".claude/settings.json" in e for e in data["errors"]), data["errors"])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

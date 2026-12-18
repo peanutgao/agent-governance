@@ -20,6 +20,9 @@ permissions:
   # push 事件读取引入该提交的 PR 正文（Spec-Exempt 可写在 PR 正文）。
   pull-requests: read
 
+# 团队仓库若托管在 GitHub 并希望统一升级门禁，可将下方 governance + security 替换为调用治理仓的
+# reusable workflow（.github/workflows/reusable-governance-gate.yml，按 40 位提交 SHA 固定）。
+
 jobs:
   governance:
     name: Spec Sync & Commit Attribution
@@ -46,98 +49,40 @@ jobs:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          set -euo pipefail
-          all_zero_sha="0000000000000000000000000000000000000000"
-
-          if [[ "$PUSH_DELETED" == "true" || "$PUSH_AFTER_SHA" == "$all_zero_sha" ]]; then
-            echo "No commits to check for branch deletion push."
-            exit 0
-          fi
-
-          if [[ "$EVENT_NAME" == "push" ]]; then
-            unset PR_BODY
-          fi
-          if [[ "$EVENT_NAME" == "push" && -n "${GITHUB_REPOSITORY:-}" ]]; then
-            # 保留首父提交与关联 PR 的对应关系，避免一条豁免放行同次推送的其他改动。
-            if command -v gh >/dev/null 2>&1; then
-              if [[ "$PUSH_BEFORE_SHA" != "$all_zero_sha" ]] &&
-                git rev-parse -q --verify "${PUSH_BEFORE_SHA}^{commit}" >/dev/null; then
-                pushed="$(git rev-list --first-parent --max-count=100 "${PUSH_BEFORE_SHA}..${PUSH_AFTER_SHA}")"
-              else
-                pushed="$PUSH_AFTER_SHA"
-              fi
-              PUSH_PR_DIR="$(mktemp -d)"
-              export PUSH_PR_DIR
-              trap 'rm -rf "$PUSH_PR_DIR"' EXIT
-              while IFS= read -r commit; do
-                [[ -n "$commit" ]] || continue
-                if ! gh api "repos/$GITHUB_REPOSITORY/commits/$commit/pulls" >"$PUSH_PR_DIR/$commit" 2>/dev/null; then
-                  rm -f "$PUSH_PR_DIR/$commit"
-                fi
-              done <<<"$pushed"
-            else
-              echo "gh is not available; Spec-Exempt in PR bodies is not applied to this push check." >&2
-            fi
-          fi
-
-          if [[ "$EVENT_NAME" == "pull_request" ]]; then
-            RANGE="${PR_BASE_SHA}..${PR_HEAD_SHA}"
-            python3 scripts/governance/check-spec-sync.py --range "$RANGE"
-            bash scripts/governance/check-commit-attribution.sh --range "$RANGE"
-          elif [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
-            if git rev-parse --verify -q "${PUSH_AFTER_SHA}^" >/dev/null; then
-              python3 scripts/governance/check-spec-sync.py --range "${PUSH_AFTER_SHA}^..${PUSH_AFTER_SHA}"
-            else
-              python3 scripts/governance/check-spec-sync.py --range "${all_zero_sha}..${PUSH_AFTER_SHA}"
-            fi
-            bash scripts/governance/check-commit-attribution.sh --commit "$PUSH_AFTER_SHA"
-          elif [[ "$PUSH_BEFORE_SHA" == "$all_zero_sha" ]]; then
-            # 新分支首推：检查相对默认分支新增的全部提交，不只看末尾提交。
-            base=""
-            if [[ -n "${DEFAULT_BRANCH:-}" && "${PUSH_REF_NAME:-}" != "$DEFAULT_BRANCH" ]] &&
-              git rev-parse -q --verify "refs/remotes/origin/$DEFAULT_BRANCH" >/dev/null; then
-              base="$(git merge-base "refs/remotes/origin/$DEFAULT_BRANCH" "$PUSH_AFTER_SHA" || true)"
-            fi
-            if [[ -n "$base" && "$base" == "$PUSH_AFTER_SHA" ]]; then
-              echo "No new commits relative to $DEFAULT_BRANCH."
-            elif [[ -n "$base" ]]; then
-              python3 scripts/governance/check-spec-sync.py --range "${base}..${PUSH_AFTER_SHA}"
-              bash scripts/governance/check-commit-attribution.sh --range "${base}..${PUSH_AFTER_SHA}"
-            else
-              # 默认分支首推或与默认分支无共同祖先：从主线上首个接入治理（树中含 governance.config.json）的提交起，
-              # 按与 PR / 常规 push 相同的范围语义检查；接入前的历史不受本门禁约束，也不要求重写。
-              mainline="$(git rev-list --first-parent --reverse "$PUSH_AFTER_SHA")"
-              adopted="$(printf '%s\n' "$mainline" |
-                awk 'NF { print $1 ":governance.config.json " $1 }' |
-                git cat-file --batch-check='%(rest)' | grep -v ' missing$' | awk 'NR == 1' || true)"
-              if [[ -z "$adopted" ]]; then
-                echo "No governed commits to check."
-              elif git rev-parse -q --verify "${adopted}^" >/dev/null; then
-                python3 scripts/governance/check-spec-sync.py --range "${adopted}^..${PUSH_AFTER_SHA}"
-                bash scripts/governance/check-commit-attribution.sh --range "${adopted}^..${PUSH_AFTER_SHA}"
-              else
-                # 根提交即接入提交（新建项目）：先查根提交本身，再查其后的范围。
-                python3 scripts/governance/check-spec-sync.py --range "${all_zero_sha}..${adopted}"
-                bash scripts/governance/check-commit-attribution.sh --commit "$adopted"
-                if [[ "$adopted" != "$PUSH_AFTER_SHA" ]]; then
-                  python3 scripts/governance/check-spec-sync.py --range "${adopted}..${PUSH_AFTER_SHA}"
-                  bash scripts/governance/check-commit-attribution.sh --range "${adopted}..${PUSH_AFTER_SHA}"
-                fi
-              fi
-            fi
-          else
-            RANGE="${PUSH_BEFORE_SHA}..${PUSH_AFTER_SHA}"
-            python3 scripts/governance/check-spec-sync.py --range "$RANGE"
-            bash scripts/governance/check-commit-attribution.sh --range "$RANGE"
-          fi
+          exec bash scripts/governance/run-ci-gate.sh
 
       - name: Check documentation links & spec anchors
         run: |
           set -euo pipefail
           python3 scripts/governance/check-doc-links.py --root .
 
-      - name: Check verify configuration schema
+      - name: Check verify & governance configuration
         run: python3 scripts/governance/verify.py doctor --repo .
+
+  security:
+    name: Security Scan
+    if: ${{ github.event.deleted != true }}
+    permissions:
+      contents: read
+      pull-requests: read
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout full history
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Scan verified secrets (TruffleHog OSS)
+        uses: trufflesecurity/trufflehog@1b6c76a75e7c73c7b84fab503cc15fe4d3b1a821 # v3.100.2
+        with:
+          version: 3.100.2
+          extra_args: --only-verified
+
+      # 公开仓库自动启用；私有仓库需开启 GitHub Advanced Security 后设仓库变量 ENABLE_DEPENDENCY_REVIEW=true。
+      - name: Dependency review
+        if: ${{ github.event_name == 'pull_request' && (github.event.repository.private == false || vars.ENABLE_DEPENDENCY_REVIEW == 'true') }}
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
 
   project-v1:
     name: Project V1

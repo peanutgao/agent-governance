@@ -3,7 +3,7 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CHECKER="$ROOT_DIR/scripts/check-commit-attribution.sh"
-TEST_ROOT="$(mktemp -d /tmp/agent-governance-commit-attribution.XXXXXX)"
+TEST_ROOT="$(mktemp -d /tmp/agents-governance-commit-attribution.XXXXXX)"
 
 cleanup() {
   rm -rf "$TEST_ROOT"
@@ -177,9 +177,40 @@ expect_failure_code current-ai-claudecode 1 env GIT_AUTHOR_NAME=ClaudeCode GIT_A
 expect_failure_code current-ai-committer 1 env GIT_COMMITTER_NAME=CommandCodeBot GIT_COMMITTER_EMAIL=noreply@commandcode.ai "$CHECKER" --message "$TEST_ROOT/human.txt"
 expect_failure_code current-github-actions-committer 1 env GIT_COMMITTER_NAME='github-actions[bot]' GIT_COMMITTER_EMAIL=actions@example.invalid "$CHECKER" --message "$TEST_ROOT/human.txt"
 expect_failure_code current-human-agent-name 0 env GIT_AUTHOR_NAME='Agent Smith' GIT_AUTHOR_EMAIL=smith@example.invalid "$CHECKER" --message "$TEST_ROOT/human.txt"
-for human_name in 'Devin Smith' 'Claude Martin' 'Patsy Cline' 'Junie Lee' 'Trae Young' 'Augment Li'; do
+for human_name in 'Devin Smith' 'Claude Martin' 'Patsy Cline' 'Junie Lee' 'Trae Young' 'Augment Li' 'Cursor Zhang' 'Gemini Wang'; do
   expect_failure_code "current-human-name-${human_name// /-}" 0 env GIT_AUTHOR_NAME="$human_name" GIT_AUTHOR_EMAIL=dev@example.invalid "$CHECKER" --message "$TEST_ROOT/human.txt"
 done
+expect_failure_code current-ai-cursor-agent-email 1 env GIT_AUTHOR_NAME='Cursor' GIT_AUTHOR_EMAIL=cursoragent@cursor.com "$CHECKER" --message "$TEST_ROOT/human.txt"
+expect_failure_code current-ai-cursor-ai-name 1 env GIT_AUTHOR_NAME='Cursor AI' GIT_AUTHOR_EMAIL=dev@example.invalid "$CHECKER" --message "$TEST_ROOT/human.txt"
+expect_failure_code current-ai-gemini-code-assist 1 env GIT_AUTHOR_NAME='Gemini Code Assist' GIT_AUTHOR_EMAIL=gemini-code-assist@google.com "$CHECKER" --message "$TEST_ROOT/human.txt"
+expect_failure_code current-ai-gemini-ai-name 1 env GIT_AUTHOR_NAME='Gemini AI' GIT_AUTHOR_EMAIL=dev@example.invalid "$CHECKER" --message "$TEST_ROOT/human.txt"
+
+# 白名单放行合法自动化 bot 的精确邮箱（如 Dependabot / Renovate / GitHub Actions），
+# 仍拦截伪造邮箱、显示名冒充邮箱与含 co-author trailer 的提交。
+KIT_CFG="$ROOT_DIR/templates/project/kit/governance.config.json"
+expect_failure_code allowlist-dependabot-passes 0 \
+  env GIT_AUTHOR_NAME='dependabot[bot]' GIT_AUTHOR_EMAIL='49699333+dependabot[bot]@users.noreply.github.com' \
+  GIT_COMMITTER_NAME='GitHub' GIT_COMMITTER_EMAIL='noreply@github.com' \
+  "$CHECKER" --config "$KIT_CFG" --message "$TEST_ROOT/human.txt"
+expect_failure_code allowlist-renovate-passes 0 \
+  env GIT_AUTHOR_NAME='renovate[bot]' GIT_AUTHOR_EMAIL='29139614+renovate[bot]@users.noreply.github.com' \
+  "$CHECKER" --config "$KIT_CFG" --message "$TEST_ROOT/human.txt"
+expect_failure_code allowlist-github-actions-official-passes 0 \
+  env GIT_COMMITTER_NAME='github-actions[bot]' GIT_COMMITTER_EMAIL='41898282+github-actions[bot]@users.noreply.github.com' \
+  "$CHECKER" --config "$KIT_CFG" --message "$TEST_ROOT/human.txt"
+expect_failure_code allowlist-rejects-spoofed-bot-email 1 \
+  env GIT_COMMITTER_NAME='github-actions[bot]' GIT_COMMITTER_EMAIL='actions@example.invalid' \
+  "$CHECKER" --config "$KIT_CFG" --message "$TEST_ROOT/human.txt"
+expect_failure_code allowlist-rejects-display-name-email-spoof 1 \
+  env GIT_AUTHOR_NAME='dependabot[bot] <49699333+dependabot[bot]@users.noreply.github.com>' GIT_AUTHOR_EMAIL='evil-bot@example.invalid' \
+  "$CHECKER" --config "$KIT_CFG" --message "$TEST_ROOT/human.txt"
+expect_failure_code allowlist-still-checks-trailer 1 \
+  env GIT_AUTHOR_NAME='dependabot[bot]' GIT_AUTHOR_EMAIL='49699333+dependabot[bot]@users.noreply.github.com' \
+  "$CHECKER" --config "$KIT_CFG" --message "$TEST_ROOT/co-authored-by.txt"
+expect_failure_code allowlist-config-and-ref-exclusive 2 \
+  "$CHECKER" --config "$KIT_CFG" --config-ref HEAD --message "$TEST_ROOT/human.txt"
+expect_failure_code allowlist-missing-config-fails-closed 2 \
+  "$CHECKER" --config "$TEST_ROOT/no-such-config.json" --message "$TEST_ROOT/human.txt"
 expect_failure_code current-ai-claude-code-name 1 env GIT_AUTHOR_NAME='Claude Code' GIT_AUTHOR_EMAIL=dev@example.invalid "$CHECKER" --message "$TEST_ROOT/human.txt"
 expect_failure_code current-ai-devin-integration 1 env GIT_AUTHOR_NAME='Devin' GIT_AUTHOR_EMAIL=devin-ai-integration@example.invalid "$CHECKER" --message "$TEST_ROOT/human.txt"
 expect_failure_code current-neutral-service-identity 0 env GIT_AUTHOR_NAME='Build Service' GIT_AUTHOR_EMAIL=service@example.invalid "$CHECKER" --message "$TEST_ROOT/human.txt"
